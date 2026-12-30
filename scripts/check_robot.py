@@ -35,7 +35,7 @@ def main() -> None:
 
     import torch
     import isaaclab.sim as sim_utils
-    from isaaclab.app import launch_simulation
+    from isaaclab.app.sim_launcher import launch_simulation
     from isaaclab.assets import AssetBaseCfg
     from isaaclab.scene import InteractiveScene, InteractiveSceneCfg
     from isaaclab.utils import configclass

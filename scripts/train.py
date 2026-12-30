@@ -33,7 +33,7 @@ def main() -> None:
     args = parse_args()
 
     import gymnasium as gym
-    from isaaclab.app import launch_simulation
+    from isaaclab.app.sim_launcher import launch_simulation
     from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
     from isaaclab_tasks.utils import load_cfg_from_registry
     from rsl_rl.runners import OnPolicyRunner
