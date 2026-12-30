@@ -18,7 +18,7 @@ def make_physics_cfg(backend: str = "newton_mjwarp"):
     if backend in ("newton", "newton_mjwarp"):
         from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg
 
-        return NewtonCfg(solver_cfg=MJWarpSolverCfg())
+        return NewtonCfg(solver_cfg=MJWarpSolverCfg(njmax=256))
     if backend == "ovphysx":
         from isaaclab_ov.physics import OvPhysxCfg
 
@@ -42,7 +42,7 @@ def make_physics_preset_cfg(default_backend: str = "newton_mjwarp"):
     try:
         from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg
 
-        fields["newton_mjwarp"] = NewtonCfg(solver_cfg=MJWarpSolverCfg())
+        fields["newton_mjwarp"] = NewtonCfg(solver_cfg=MJWarpSolverCfg(njmax=256))
     except ImportError:
         pass
     try:
