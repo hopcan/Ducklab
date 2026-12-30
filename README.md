@@ -52,93 +52,89 @@ pytest tests/ -v
 
 ## 2. Server Setup (Linux + CUDA GPU, `uv` + Isaac Lab 3.1.0)
 
-Recommended server layout (keep `IsaacLab` and `DuckLab` as sibling directories):
+Recommended server layout (keep `IsaacLab` and `Ducklab` as sibling directories):
 
 ```text
 ~/PanYiWei/
 ├── IsaacLab/    # v3.1.0
-└── DuckLab/     # this repo
+└── Ducklab/     # this repo
 ```
 
-### Option A: Default Newton Backend (Recommended, No Isaac Sim Required)
+> Make sure conda `base` is deactivated (`conda deactivate`) before running commands, or invoke `.venv/bin/python` explicitly so tests never fall back to Anaconda's Python.
+
+### Setup with Newton Backend + Lightweight MJCF Importer (Recommended)
 
 ```bash
-# Install Isaac Lab 3.1.0 into its uv environment
 cd ~/PanYiWei/IsaacLab
-uv sync
 
-# Mount DuckLab into the same uv environment (editable)
-uv pip install -e ~/PanYiWei/DuckLab
+# Install Isaac Lab 3.1.0 + lightweight MJCF->USD importer (no full Isaac Sim needed)
+uv sync --extra importers
 
-# Run unit tests
-uv run pytest ~/PanYiWei/DuckLab/tests/ -v
+# Mount Ducklab into IsaacLab/.venv (note: re-run this after any `uv sync`)
+uv pip install --python .venv/bin/python -e ~/PanYiWei/Ducklab"[dev]"
 
-# Sanity check that Isaac Lab CLI works
-uv run isaaclab train --rl_library rsl_rl --task Isaac-Cartpole --viz newton
+# Run unit tests (should report 11 passed)
+.venv/bin/python -m pytest ~/PanYiWei/Ducklab/tests/ -v
 ```
 
-### Option B: With Isaac Sim 6.3 / OvPhysX Backend (for USD Conversion & Full Kit)
+### Optional: Full Isaac Sim 6.3 / OvPhysX Backend
 
 ```bash
 cd ~/PanYiWei/IsaacLab
 uv sync --extra ov
-uv pip install -e ~/PanYiWei/DuckLab
+uv pip install --python .venv/bin/python -e ~/PanYiWei/Ducklab"[dev]"
 ```
 
-Or install Isaac Lab 3.1.0 wheel directly inside `DuckLab`'s own `.venv`:
+## 3. Asset Conversion (MJCF → USD + Closed-Loop Snowboard)
+
+> In Isaac Lab 3.1.0, `mujoco_usd_converter` writes a `.usda` inside a generated subfolder (e.g. `robot_groundcontact_2/robot_groundcontact.usda`). Pass the exact printed output path into `build_snowboard_usd.py`.
 
 ```bash
-cd ~/PanYiWei/DuckLab
-uv venv --python 3.12 .venv
-source .venv/bin/activate
-uv pip install "isaaclab[all]==3.1.0" \
-  --overrides "https://raw.githubusercontent.com/isaac-sim/IsaacLab/v3.1.0/tools/wheel_builder/uv-overrides.txt" \
-  --index https://pypi.nvidia.com \
-  --torch-backend cu130 \
-  --index-strategy unsafe-best-match
-uv pip install -e ".[dev]"
-```
+cd ~/PanYiWei/IsaacLab
 
-## 3. Asset Conversion (When Using USD / OvPhysX / IsaacSim PhysX)
+# 1. Convert MJCF -> USD (no AppLauncher / Kit needed)
+.venv/bin/python ~/PanYiWei/Ducklab/scripts/convert_mjcf.py \
+    --input ~/PanYiWei/Ducklab/assets/microduck/robot_groundcontact.xml \
+    --output ~/PanYiWei/Ducklab/assets/microduck/microduck.usd
 
-```bash
-uv run python scripts/convert_mjcf.py \
-    --input assets/microduck/robot_groundcontact.xml \
-    --output assets/microduck/microduck.usd
+# 2. Assemble parametric snowboard + compliant loop-closing D6 constraint
+.venv/bin/python ~/PanYiWei/Ducklab/scripts/build_snowboard_usd.py \
+    --input ~/PanYiWei/Ducklab/assets/microduck/robot_groundcontact_2/robot_groundcontact.usda \
+    --output ~/PanYiWei/Ducklab/assets/microduck/microduck_snowboard.usd
 
-uv run python scripts/build_snowboard_usd.py \
-    --input assets/microduck/microduck.usd \
-    --output assets/microduck/microduck_snowboard.usd
-
-uv run python scripts/check_robot.py \
-    --usd assets/microduck/microduck_snowboard.usd --headless
+# 3. Headless smoke test (checks 15 joints, mass, settling stability)
+.venv/bin/python ~/PanYiWei/Ducklab/scripts/check_robot.py \
+    --usd ~/PanYiWei/Ducklab/assets/microduck/microduck_snowboard.usd \
+    --steps 200 --headless
 ```
 
 ## 4. Training, Replay & ONNX Export
 
 ```bash
+cd ~/PanYiWei/IsaacLab
+
 # Baseline walking (Newton MJWarp backend by default, 50 Hz)
-uv run python scripts/train.py \
+.venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py \
     --task Microduck-Velocity-Flat-v0 --num_envs 2048 --physics newton_mjwarp --headless
 
 # Snowboard straight-glide on graded slopes
-uv run python scripts/train.py \
+.venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py \
     --task Microduck-Snowboard-Slope-v0 --num_envs 2048 --physics newton_mjwarp --headless
 
 # Switch to OvPhysX or IsaacSim PhysX without changing code:
-uv run python scripts/train.py \
+.venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py \
     --task Microduck-Snowboard-Slope-v0 --num_envs 2048 --physics ovphysx --headless
 
 # Replay
-uv run python scripts/play.py \
-    --task Microduck-Snowboard-Slope-v0 --num_envs 16 \
+.venv/bin/python ~/PanYiWei/Ducklab/scripts/play.py \
+    --task Microduck-Snowboard-Slope-v0 --num_envs 16 --physics newton_mjwarp \
     --checkpoint logs/rsl_rl/microduck_snowboard_slope/<run>/model_<iter>.pt
 
 # Export ONNX (bakes observation normalizer + layout=mouth-v1 metadata)
-uv run python scripts/export_onnx.py \
+.venv/bin/python ~/PanYiWei/Ducklab/scripts/export_onnx.py \
     --task Microduck-Snowboard-Slope-v0 \
     --checkpoint logs/rsl_rl/microduck_snowboard_slope/<run>/model_<iter>.pt \
-    --output policy.onnx
+    --output ~/PanYiWei/Ducklab/policy.onnx
 ```
 
 ## Tuning the Snowboard
