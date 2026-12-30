@@ -10,8 +10,21 @@ from microduck_isaaclab.layout import HOME_JOINT_POS, JOINT_NAMES, SNOWBOARD_HOM
 
 # Default relative USD paths (generated on the server by scripts/convert_mjcf.py & build_snowboard_usd.py)
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
-MICRODUCK_USD_PATH = str(_PROJECT_ROOT / "assets" / "microduck" / "microduck.usd")
-MICRODUCK_SNOWBOARD_USD_PATH = str(_PROJECT_ROOT / "assets" / "microduck" / "microduck_snowboard.usd")
+_MICRODUCK_DIR = _PROJECT_ROOT / "assets" / "microduck"
+
+
+def _resolve_microduck_usd() -> str:
+    direct = _MICRODUCK_DIR / "microduck.usd"
+    if direct.exists():
+        return str(direct)
+    candidates = sorted(_MICRODUCK_DIR.glob("robot_groundcontact*/robot_groundcontact.usd*"))
+    if candidates:
+        return str(candidates[-1])
+    return str(direct)
+
+
+MICRODUCK_USD_PATH = _resolve_microduck_usd()
+MICRODUCK_SNOWBOARD_USD_PATH = str(_MICRODUCK_DIR / "microduck_snowboard.usd")
 
 
 def make_microduck_articulation_cfg(
@@ -42,6 +55,7 @@ def make_microduck_articulation_cfg(
     )
 
     return ArticulationCfg(
+        prim_path="{ENV_REGEX_NS}/Robot",
         spawn=sim_utils.UsdFileCfg(
             usd_path=usd_path,
             activate_contact_sensors=True,

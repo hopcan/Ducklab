@@ -11,7 +11,6 @@ from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.terrains import TerrainGeneratorCfg, TerrainImporterCfg
-from isaaclab.terrains.trimesh import MeshPyramidStairsTerrainCfg, MeshPlaneTerrainCfg
 from isaaclab.terrains.height_field import HfPyramidSlopedTerrainCfg
 from isaaclab.utils import configclass
 import isaaclab.envs.mdp as base_mdp
