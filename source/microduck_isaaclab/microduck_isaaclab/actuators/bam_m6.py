@@ -239,11 +239,16 @@ def make_isaaclab_bam_actuator_cfg(**kwargs):
             if hasattr(self, "damping") and isinstance(self.damping, torch.Tensor):
                 self.damping.zero_()
 
-        def reset(self, env_ids: Sequence[int]) -> None:
-            if not isinstance(env_ids, torch.Tensor):
-                env_ids_t = torch.tensor(env_ids, device=self._device, dtype=torch.long)
+        def reset(self, env_ids: Sequence[int] | torch.Tensor | slice | None, env_mask: torch.Tensor | None = None) -> None:
+            if env_ids is None or isinstance(env_ids, slice):
+                if env_mask is not None:
+                    env_ids_t = torch.nonzero(env_mask, as_tuple=False).squeeze(-1).to(device=self._device, dtype=torch.long)
+                else:
+                    env_ids_t = None
+            elif isinstance(env_ids, torch.Tensor):
+                env_ids_t = env_ids.to(device=self._device, dtype=torch.long)
             else:
-                env_ids_t = env_ids
+                env_ids_t = torch.tensor(list(env_ids), device=self._device, dtype=torch.long)
             self._core.reset(env_ids=env_ids_t, randomize=True)
 
         def compute(
