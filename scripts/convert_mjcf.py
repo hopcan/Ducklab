@@ -35,7 +35,6 @@ def main() -> None:
         usd_file_name=output_path.name,
         force_usd_conversion=True,
         fix_base=False,
-        import_sites=True,
         make_instanceable=False,
         self_collision=False,
     )
