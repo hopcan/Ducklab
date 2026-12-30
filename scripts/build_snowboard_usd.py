@@ -32,7 +32,12 @@ def _find_prim_by_name(stage, target_name: str):
 def main() -> None:
     args = parse_args()
 
-    from pxr import Gf, PhysxSchema, Usd, UsdGeom, UsdPhysics, UsdShade
+    from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdShade
+
+    try:
+        from pxr import PhysxSchema
+    except ImportError:
+        PhysxSchema = None
 
     from microduck_isaaclab.assets.snowboard_cfg import DEFAULT_SNOWBOARD_CFG
 
@@ -123,12 +128,15 @@ def main() -> None:
             if prim.HasAPI(UsdPhysics.CollisionAPI):
                 UsdPhysics.CollisionAPI(prim).CreateCollisionEnabledAttr(False)
 
-    # Increase PhysX solver iterations on the articulation root for loop stability
-    for prim in stage.Traverse():
-        if prim.HasAPI(PhysxSchema.PhysxArticulationAPI):
-            art_api = PhysxSchema.PhysxArticulationAPI(prim)
-            art_api.CreateSolverPositionIterationCountAttr(cfg.solver_position_iteration_count)
-            art_api.CreateSolverVelocityIterationCountAttr(cfg.solver_velocity_iteration_count)
+    # Increase PhysX solver iterations on the articulation root for loop stability (if PhysxSchema is available)
+    if PhysxSchema is not None:
+        for prim in stage.Traverse():
+            if prim.HasAPI(PhysxSchema.PhysxArticulationAPI):
+                art_api = PhysxSchema.PhysxArticulationAPI(prim)
+                art_api.CreateSolverPositionIterationCountAttr(cfg.solver_position_iteration_count)
+                art_api.CreateSolverVelocityIterationCountAttr(cfg.solver_velocity_iteration_count)
+    else:
+        print("[build_snowboard_usd] Note: PhysxSchema not installed; skipped solver iteration USD attrs (applied at runtime).")
 
     stage.GetRootLayer().Export(str(output_path))
     print(f"[build_snowboard_usd] Saved closed-loop snowboard USD -> {output_path}")
