@@ -120,11 +120,13 @@ def apply_snowboard_anisotropic_forces(
 
 def reset_downhill_entry_velocity(
     env,
-    env_ids: torch.Tensor,
+    env_ids: torch.Tensor | slice | None,
     vel_x_range: tuple[float, float] = (0.25, 0.45),
     asset_name: str = "robot",
 ) -> None:
     """Give the robot a clean initial forward velocity aligned with the slope."""
+    if env_ids is None or isinstance(env_ids, slice):
+        env_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.long)
     if env_ids.numel() == 0:
         return
     asset = env.scene[asset_name]
