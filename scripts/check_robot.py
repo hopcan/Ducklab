@@ -54,7 +54,7 @@ def main() -> None:
 
         robot_cfg = make_microduck_articulation_cfg(usd_path=args.usd, init_pos=(0.0, 0.0, 0.16))
         robot_cfg.prim_path = "/World/Robot"
-        robot = Articulation(robot_cfg)
+        robot = Articulation(robot_cfg, sim)
 
         sim.reset()
         print(f"[check_robot] Joints ({len(robot.joint_names)}): {robot.joint_names}")
