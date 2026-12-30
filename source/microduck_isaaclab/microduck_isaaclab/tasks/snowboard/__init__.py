@@ -1,0 +1,1 @@
+"""Microduck Snowboard-Slope task."""

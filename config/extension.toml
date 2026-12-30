@@ -1,0 +1,14 @@
+[package]
+version = "0.1.0"
+category = "isaaclab"
+title = "Microduck Isaac Lab"
+description = "Microduck bipedal walking and closed-loop snowboarding RL environments for Isaac Lab 2.x."
+readme = "README.md"
+
+[dependencies]
+"isaaclab" = {}
+"isaaclab_assets" = {}
+"isaaclab_tasks" = {}
+
+[[python.module]]
+name = "microduck_isaaclab"
