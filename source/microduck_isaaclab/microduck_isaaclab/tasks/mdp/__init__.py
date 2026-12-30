@@ -91,7 +91,7 @@ def action_rate_l2(env) -> torch.Tensor:
 
 def apply_snowboard_anisotropic_forces(
     env,
-    env_ids: torch.Tensor | None = None,
+    env_ids: torch.Tensor | None,
     asset_name: str = "robot",
     board_body_name: str = "snowboard",
     force_cfg: SnowboardForceCfg | None = None,
