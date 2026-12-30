@@ -256,6 +256,8 @@ def make_isaaclab_bam_actuator_cfg(**kwargs):
     @configclass
     class BamM6ActuatorCfg(ActuatorBaseCfg):
         class_type: type = BamM6Actuator
+        stiffness: float = 0.0
+        damping: float = 0.0
         kp_fw: float = 200.0
         kp_to_duty: float = 0.004
         vin_range: tuple[float, float] = (6.5, 8.2)
@@ -266,4 +268,17 @@ def make_isaaclab_bam_actuator_cfg(**kwargs):
         delay_max_lag: int = 6
         use_metal_gears: bool = True
 
-    return BamM6ActuatorCfg(**kwargs)
+    import dataclasses
+
+    valid_fields = {f.name for f in dataclasses.fields(BamM6ActuatorCfg)}
+    # Map legacy limit names to Isaac Lab 3.1 field names if present
+    effort_val = kwargs.pop("actuator_effort_limit", None)
+    if effort_val is None:
+        effort_val = kwargs.pop("effort_limit_sim", kwargs.pop("effort_limit", None))
+    if effort_val is not None:
+        for candidate in ("actuator_effort_limit", "effort_limit_sim", "effort_limit"):
+            if candidate in valid_fields:
+                kwargs[candidate] = effort_val
+                break
+    filtered = {k: v for k, v in kwargs.items() if k in valid_fields}
+    return BamM6ActuatorCfg(**filtered)
