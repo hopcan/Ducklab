@@ -31,14 +31,18 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    simulation_app = None
+    from contextlib import nullcontext
+
     if args.physics == "isaacsim_physx":
-        from isaaclab.app import AppLauncher
+        from isaaclab.app import launch_simulation
+        from isaaclab.sim import SimulationCfg
+        from microduck_isaaclab.tasks.physics_preset import make_physics_cfg
 
-        app_launcher = AppLauncher(headless=args.headless)
-        simulation_app = app_launcher.app
+        sim_ctx = launch_simulation(SimulationCfg(physics=make_physics_cfg(args.physics)), args)
+    else:
+        sim_ctx = nullcontext()
 
-    try:
+    with sim_ctx:
         import gymnasium as gym
         import torch
         from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
@@ -63,8 +67,6 @@ def main() -> None:
         obs, _ = env.get_observations()
         step = 0
         while True:
-            if simulation_app is not None and not simulation_app.is_running():
-                break
             if args.max_steps is not None and step >= args.max_steps:
                 break
             with torch.inference_mode():
@@ -72,9 +74,6 @@ def main() -> None:
                 obs, _, _, _ = env.step(actions)
             step += 1
         env.close()
-    finally:
-        if simulation_app is not None:
-            simulation_app.close()
 
 
 if __name__ == "__main__":

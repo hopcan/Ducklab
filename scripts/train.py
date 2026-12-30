@@ -32,15 +32,19 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    # Only launch Omniverse Kit AppLauncher when explicitly using the Isaac Sim PhysX backend
-    simulation_app = None
+    # Use Isaac Lab 3.1.0 unified launch_simulation context manager when Kit is needed
+    from contextlib import nullcontext
+
     if args.physics == "isaacsim_physx":
-        from isaaclab.app import AppLauncher
+        from isaaclab.app import launch_simulation
+        from isaaclab.sim import SimulationCfg
+        from microduck_isaaclab.tasks.physics_preset import make_physics_cfg
 
-        app_launcher = AppLauncher(headless=args.headless)
-        simulation_app = app_launcher.app
+        sim_ctx = launch_simulation(SimulationCfg(physics=make_physics_cfg(args.physics)), args)
+    else:
+        sim_ctx = nullcontext()
 
-    try:
+    with sim_ctx:
         import gymnasium as gym
         from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
         from isaaclab_tasks.utils import load_cfg_from_registry
@@ -68,9 +72,6 @@ def main() -> None:
         runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=str(run_dir), device=agent_cfg.device)
         runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
         env.close()
-    finally:
-        if simulation_app is not None:
-            simulation_app.close()
 
 
 if __name__ == "__main__":

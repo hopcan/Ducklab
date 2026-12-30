@@ -30,14 +30,19 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    simulation_app = None
+    from contextlib import nullcontext
+
     if args.physics == "isaacsim_physx":
-        from isaaclab.app import AppLauncher
+        from isaaclab.app import launch_simulation
+        from isaaclab.sim import SimulationCfg
+        from microduck_isaaclab.tasks.physics_preset import make_physics_cfg
 
-        app_launcher = AppLauncher(headless=True)
-        simulation_app = app_launcher.app
+        args.headless = True
+        sim_ctx = launch_simulation(SimulationCfg(physics=make_physics_cfg(args.physics)), args)
+    else:
+        sim_ctx = nullcontext()
 
-    try:
+    with sim_ctx:
         import gymnasium as gym
         import torch
         import torch.nn as nn
@@ -115,9 +120,6 @@ def main() -> None:
 
         print(f"[export_onnx] Exported [1,{OBS_LEN}] -> [1,{ACTION_LEN}] ONNX to {output_path}")
         env.close()
-    finally:
-        if simulation_app is not None:
-            simulation_app.close()
 
 
 if __name__ == "__main__":
