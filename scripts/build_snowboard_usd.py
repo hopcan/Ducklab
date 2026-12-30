@@ -138,8 +138,9 @@ def main() -> None:
     else:
         print("[build_snowboard_usd] Note: PhysxSchema not installed; skipped solver iteration USD attrs (applied at runtime).")
 
-    stage.GetRootLayer().Export(str(output_path))
-    print(f"[build_snowboard_usd] Saved closed-loop snowboard USD -> {output_path}")
+    # Flatten all relative payloads (Geometry/Physics) into one self-contained USD file
+    stage.Export(str(output_path))
+    print(f"[build_snowboard_usd] Saved self-contained closed-loop snowboard USD -> {output_path}")
 
 
 if __name__ == "__main__":
