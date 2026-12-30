@@ -44,6 +44,7 @@ def main() -> None:
         dt=0.005,
         device="cuda:0" if torch.cuda.is_available() else "cpu",
         physics=make_physics_cfg(args.physics),
+        use_newton_actuators=False,
     )
 
     with launch_simulation(sim_cfg, args):

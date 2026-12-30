@@ -156,6 +156,7 @@ class MicroduckSnowboardEnvCfg(ManagerBasedRLEnvCfg):
         self.decimation = 4
         self.episode_length_s = 15.0
         self.sim.render_interval = self.decimation
+        self.sim.use_newton_actuators = False
         preset = make_physics_preset_cfg(default_backend="newton_mjwarp")
         if preset is not None:
             self.sim.physics = preset
