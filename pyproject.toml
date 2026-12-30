@@ -4,10 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "microduck_isaaclab"
-version = "0.1.0"
-description = "Isaac Lab 2.x external project for Microduck walking and snowboarding with BAM M6 actuators."
+version = "0.2.0"
+description = "Isaac Lab 3.1.0 external project for Microduck walking and snowboarding with BAM M6 actuators."
 readme = "README.md"
-requires-python = ">=3.10,<3.13"
+# Isaac Lab 3.1.0 requires Python 3.12
+requires-python = ">=3.12,<3.13"
 license = { text = "Apache-2.0" }
 dependencies = [
     "numpy>=1.26",
@@ -24,3 +25,9 @@ where = ["source/microduck_isaaclab"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["source/microduck_isaaclab"]
+
+[tool.uv]
+# Managed with uv (Python 3.12). Isaac Lab 3.1.0 itself is installed separately
+# from the official wheel/source index (see README.md) so local unit tests stay fast
+# and lightweight without pulling CUDA/Isaac Sim wheels.
+package = true

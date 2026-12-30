@@ -18,6 +18,7 @@ import isaaclab.sim as sim_utils
 from microduck_isaaclab.assets import make_microduck_articulation_cfg
 from microduck_isaaclab.layout import JOINT_NAMES
 from microduck_isaaclab.tasks import mdp as microduck_mdp
+from microduck_isaaclab.tasks.physics_preset import make_physics_preset_cfg
 
 
 @configclass
@@ -141,3 +142,6 @@ class MicroduckVelocityEnvCfg(ManagerBasedRLEnvCfg):
         self.decimation = 4
         self.episode_length_s = 20.0
         self.sim.render_interval = self.decimation
+        preset = make_physics_preset_cfg(default_backend="newton_mjwarp")
+        if preset is not None:
+            self.sim.physics = preset
