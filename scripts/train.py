@@ -13,6 +13,8 @@ from pathlib import Path
 
 
 def parse_args() -> argparse.Namespace:
+    from isaaclab.app.sim_launcher import add_launcher_args
+
     parser = argparse.ArgumentParser(description="Train Microduck policy with RSL-RL on Isaac Lab 3.1.0.")
     parser.add_argument("--task", type=str, required=True, help="Gym task id.")
     parser.add_argument("--num_envs", type=int, default=2048, help="Parallel environments.")
@@ -25,7 +27,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--max_iterations", type=int, default=None, help="Override PPO iterations.")
     parser.add_argument("--seed", type=int, default=42, help="Random seed.")
-    parser.add_argument("--headless", action="store_true", help="Run without a GUI window.")
+    add_launcher_args(parser)
     return parser.parse_args()
 
 

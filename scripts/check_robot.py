@@ -15,6 +15,8 @@ import argparse
 
 
 def parse_args() -> argparse.Namespace:
+    from isaaclab.app.sim_launcher import add_launcher_args
+
     parser = argparse.ArgumentParser(description="Smoke-test Microduck USD in Isaac Lab 3.1.0.")
     parser.add_argument("--usd", type=str, required=True, help="Path to USD asset.")
     parser.add_argument("--steps", type=int, default=200, help="Simulation steps to run.")
@@ -26,7 +28,7 @@ def parse_args() -> argparse.Namespace:
         choices=("newton_mjwarp", "ovphysx", "isaacsim_physx"),
         help="Isaac Lab 3.1.0 physics backend.",
     )
-    parser.add_argument("--headless", action="store_true", help="Run without a GUI window.")
+    add_launcher_args(parser)
     return parser.parse_args()
 
 

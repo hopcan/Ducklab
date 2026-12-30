@@ -12,6 +12,8 @@ import argparse
 
 
 def parse_args() -> argparse.Namespace:
+    from isaaclab.app.sim_launcher import add_launcher_args
+
     parser = argparse.ArgumentParser(description="Play trained Microduck policy on Isaac Lab 3.1.0.")
     parser.add_argument("--task", type=str, required=True, help="Gym task id.")
     parser.add_argument("--checkpoint", type=str, required=True, help="Path to RSL-RL .pt checkpoint.")
@@ -23,8 +25,8 @@ def parse_args() -> argparse.Namespace:
         choices=("newton_mjwarp", "ovphysx", "isaacsim_physx"),
         help="Isaac Lab 3.1.0 physics backend.",
     )
-    parser.add_argument("--headless", action="store_true", help="Run without a GUI window.")
     parser.add_argument("--max_steps", type=int, default=None, help="Optional step cap for headless smoke runs.")
+    add_launcher_args(parser)
     return parser.parse_args()
 
 
