@@ -205,7 +205,17 @@ def make_isaaclab_bam_actuator_cfg(**kwargs):
         """Isaac Lab explicit-torque actuator using ``BamM6Core``."""
 
         def __init__(self, cfg, *args, **kwargs_inner) -> None:
-            super().__init__(cfg, *args, **kwargs_inner)
+            import inspect
+
+            sig = inspect.signature(ActuatorBase.__init__)
+            accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+            if accepts_var_kw:
+                filtered_kw = kwargs_inner
+            else:
+                valid = set(sig.parameters.keys()) - {"self", "cfg"}
+                filtered_kw = {k: v for k, v in kwargs_inner.items() if k in valid}
+            super().__init__(cfg, *args, **filtered_kw)
+
             core_cfg = BamM6CoreCfg(
                 kp_fw=cfg.kp_fw,
                 kp_to_duty=cfg.kp_to_duty,
@@ -223,9 +233,11 @@ def make_isaaclab_bam_actuator_cfg(**kwargs):
                 cfg=core_cfg,
                 device=self._device,
             )
-            # Zero out implicit PD gains in PhysX so torque comes purely from BAM
-            self.stiffness.zero_()
-            self.damping.zero_()
+            # Zero out implicit PD gains if present so torque comes purely from BAM
+            if hasattr(self, "stiffness") and isinstance(self.stiffness, torch.Tensor):
+                self.stiffness.zero_()
+            if hasattr(self, "damping") and isinstance(self.damping, torch.Tensor):
+                self.damping.zero_()
 
         def reset(self, env_ids: Sequence[int]) -> None:
             if not isinstance(env_ids, torch.Tensor):
@@ -247,7 +259,7 @@ def make_isaaclab_bam_actuator_cfg(**kwargs):
             )
             torque, cmd_pos = self._core.compute_torque(target_pos, joint_pos, joint_vel, use_delay=True)
             self.computed_effort = torque
-            self.applied_effort = self._clip_effort(torque)
+            self.applied_effort = self._clip_effort(torque) if hasattr(self, "_clip_effort") else torque
             control_action.joint_efforts = self.applied_effort
             control_action.joint_positions = cmd_pos
             control_action.joint_velocities = None
