@@ -62,7 +62,7 @@ def main() -> None:
     with launch_simulation(sim_cfg, args):
         sim = sim_utils.SimulationContext(sim_cfg)
         scene_cfg = SmokeSceneCfg(num_envs=args.num_envs, env_spacing=1.5)
-        scene = InteractiveScene(scene_cfg)
+        scene = InteractiveScene(scene_cfg, sim)
 
         sim.reset()
         robot = scene["robot"]
