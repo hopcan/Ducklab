@@ -29,7 +29,7 @@ def test_metal_gear_current_limit_binds():
 def test_battery_voltage_sag_and_floor():
     cfg = BamM6CoreCfg(vin_range=(7.4, 7.4), vin_drop_gain_range=(0.2, 0.2), vin_min=6.0)
     core = BamM6Core(num_envs=2, joint_names=JOINT_NAMES, cfg=cfg)
-    core.reset(randomize=False)
+    core.reset(randomize=True)  # Samples vin=7.4 and vin_drop_gain=0.2 from fixed ranges
 
     core.prev_torque.fill_(0.5)  # total load = 15 * 0.5 = 7.5 N*m -> drop 1.5 V -> floor 6.0 V
     v_eff = core.compute_effective_voltage()
