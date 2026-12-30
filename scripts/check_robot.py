@@ -71,7 +71,10 @@ def main() -> None:
         if missing:
             raise RuntimeError(f"Missing expected mouth-v1 joints: {missing}")
 
-        masses = robot.data.default_mass[0].sum().item()
+        mass_tensor = getattr(robot.data, "body_mass", None)
+        if mass_tensor is None:
+            mass_tensor = robot.data.default_mass
+        masses = mass_tensor[0].sum().item()
         print(f"[check_robot] Total mass (env 0): {masses:.4f} kg")
 
         target = robot.data.default_joint_pos.clone()
