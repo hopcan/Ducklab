@@ -134,6 +134,18 @@ cd ~/PanYiWei/IsaacLab && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Duc
 cd ~/PanYiWei/IsaacLab && .venv/bin/python ~/PanYiWei/Ducklab/scripts/export_onnx.py --task Microduck-Snowboard-Slope-v0 --checkpoint logs/rsl_rl/microduck_snowboard_slope/<run>/model_<iter>.pt --output ~/PanYiWei/Ducklab/policy.onnx
 ```
 
+## 5. Steep & Long Downhill Slope Verification (`scripts/eval_steep_slope.py`)
+
+Test a trained checkpoint on a customizable steep, long downhill track (default **15° slope, 40 m ramp + 10 m runout**) with live and summary metrics (distance, mean/peak speed, survival time, max lateral drift, completion rate):
+
+```bash
+# Single duck live 3D visualization in viser (15 deg, 40 m slope)
+cd ~/PanYiWei/IsaacLab && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/eval_steep_slope.py --checkpoint ~/PanYiWei/IsaacLab/logs/rsl_rl/microduck_snowboard_slope/$(ls -t ~/PanYiWei/IsaacLab/logs/rsl_rl/microduck_snowboard_slope/ | head -n 1)/model_499.pt --slope_deg 15 --ramp_length 40 --num_envs 1 --viz viser
+
+# 32-env headless batch stress test (18 deg, 40 m slope, optional --init_vel / --friction_scale)
+cd ~/PanYiWei/IsaacLab && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/eval_steep_slope.py --checkpoint ~/PanYiWei/IsaacLab/logs/rsl_rl/microduck_snowboard_slope/$(ls -t ~/PanYiWei/IsaacLab/logs/rsl_rl/microduck_snowboard_slope/ | head -n 1)/model_499.pt --slope_deg 18 --ramp_length 40 --num_envs 32 --headless
+```
+
 ## Tuning the Snowboard
 
 - Board geometry, mass, D6 loop compliance, low isotropic friction: `source/microduck_isaaclab/microduck_isaaclab/assets/snowboard_cfg.py`
