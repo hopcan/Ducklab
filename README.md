@@ -108,33 +108,30 @@ cd ~/PanYiWei/IsaacLab
     --steps 200 --headless
 ```
 
-## 4. Training, Replay & ONNX Export
+## 4. Training, Replay, Single-Duck Follow (`--watch_env`) & ONNX Export
+
+All scripts share one codebase on **Isaac Lab 3.1.0** and switch physics backends via `--physics`:
+- `--physics newton_mjwarp` (default, Kit-less Warp — works on NVIDIA Driver 550 with `warp +cu12` + `torch cu124`)
+- `--physics ovphysx` (standalone PhysX without Kit)
+- `--physics isaacsim_physx` (Isaac Sim 6.3 RTX color snow visuals; requires Driver ≥ 580 + `uv sync --extra ov`)
+
+By default, visualization shows all parallel environments; pass **`--watch_env <idx>`** to lock a side-rear oblique follow camera onto one specific duck (e.g. `--watch_env 0`).
 
 ```bash
-cd ~/PanYiWei/IsaacLab
+# Headless fast training (Newton MJWarp)
+cd ~/PanYiWei/IsaacLab && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py --task Microduck-Snowboard-Slope-v0 --num_envs 2048 --max_iterations 3000 --physics newton_mjwarp --headless
 
-# Baseline walking (Newton MJWarp backend by default, 50 Hz)
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py \
-    --task Microduck-Velocity-Flat-v0 --num_envs 2048 --physics newton_mjwarp --headless
+# Live 3D training in browser (viser) following duck #0:
+cd ~/PanYiWei/IsaacLab && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py --task Microduck-Snowboard-Slope-v0 --num_envs 64 --max_iterations 500 --physics newton_mjwarp --viz viser --watch_env 0
 
-# Snowboard straight-glide on graded slopes
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py \
-    --task Microduck-Snowboard-Slope-v0 --num_envs 2048 --physics newton_mjwarp --headless
+# Switch to Isaac Sim PhysX RTX (on Driver >= 580 with --extra ov):
+cd ~/PanYiWei/IsaacLab && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py --task Microduck-Snowboard-Slope-v0 --num_envs 64 --max_iterations 500 --physics isaacsim_physx --watch_env 0
 
-# Switch to OvPhysX or IsaacSim PhysX without changing code:
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py \
-    --task Microduck-Snowboard-Slope-v0 --num_envs 2048 --physics ovphysx --headless
-
-# Replay
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/play.py \
-    --task Microduck-Snowboard-Slope-v0 --num_envs 16 --physics newton_mjwarp \
-    --checkpoint logs/rsl_rl/microduck_snowboard_slope/<run>/model_<iter>.pt
+# Replay & record mp4 video following duck #0:
+cd ~/PanYiWei/IsaacLab && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/play.py --task Microduck-Snowboard-Slope-v0 --num_envs 4 --physics newton_mjwarp --watch_env 0 --video --video_length 300 --checkpoint logs/rsl_rl/microduck_snowboard_slope/<run>/model_<iter>.pt
 
 # Export ONNX (bakes observation normalizer + layout=mouth-v1 metadata)
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/export_onnx.py \
-    --task Microduck-Snowboard-Slope-v0 \
-    --checkpoint logs/rsl_rl/microduck_snowboard_slope/<run>/model_<iter>.pt \
-    --output ~/PanYiWei/Ducklab/policy.onnx
+cd ~/PanYiWei/IsaacLab && .venv/bin/python ~/PanYiWei/Ducklab/scripts/export_onnx.py --task Microduck-Snowboard-Slope-v0 --checkpoint logs/rsl_rl/microduck_snowboard_slope/<run>/model_<iter>.pt --output ~/PanYiWei/Ducklab/policy.onnx
 ```
 
 ## Tuning the Snowboard

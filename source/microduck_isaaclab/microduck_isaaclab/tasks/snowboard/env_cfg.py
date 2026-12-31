@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from isaaclab.assets import AssetBaseCfg
 from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
@@ -49,11 +50,20 @@ class SnowboardSceneCfg(InteractiveSceneCfg):
                 ),
             },
         ),
+        visual_material=sim_utils.PreviewSurfaceCfg(
+            diffuse_color=(0.92, 0.96, 1.0),  # Snow-white with subtle icy-blue tint (RTX)
+            roughness=0.55,
+            metallic=0.0,
+        ),
         physics_material=sim_utils.RigidBodyMaterialCfg(
             static_friction=0.04,
             dynamic_friction=0.03,
             restitution=0.0,
         ),
+    )
+    sky_light = AssetBaseCfg(
+        prim_path="/World/skyLight",
+        spawn=sim_utils.DomeLightCfg(intensity=1600.0, color=(0.88, 0.94, 1.0)),
     )
     robot = make_microduck_snowboard_articulation_cfg()
 
@@ -165,6 +175,9 @@ class MicroduckSnowboardEnvCfg(ManagerBasedRLEnvCfg):
         self.episode_length_s = 15.0
         self.sim.render_interval = self.decimation
         self.sim.use_newton_actuators = False
+        # Default global multi-env framing (overridden when --watch_env <idx> is passed)
+        self.viewer.eye = (1.5, 2.2, 1.1)
+        self.viewer.lookat = (2.5, 0.0, -0.2)
         preset = make_physics_preset_cfg(default_backend="newton_mjwarp")
         if preset is not None:
             self.sim.physics = preset

@@ -129,13 +129,22 @@ def main() -> None:
         f"size = ({cfg.length:.3f} x {cfg.width:.3f} x {cfg.thickness:.3f}) m"
     )
 
-    # Create low-friction physics material for snowboard base
+    # Create low-friction physics + crisp blue PBR visual material for snowboard base
+    from pxr import Sdf
+
     mat_path = "/World/SnowboardMaterial" if stage.GetPrimAtPath("/World") else "/SnowboardMaterial"
     mat = UsdShade.Material.Define(stage, mat_path)
     phys_mat = UsdPhysics.MaterialAPI.Apply(mat.GetPrim())
     phys_mat.CreateStaticFrictionAttr(cfg.static_friction)
     phys_mat.CreateDynamicFrictionAttr(cfg.dynamic_friction)
     phys_mat.CreateRestitutionAttr(cfg.restitution)
+
+    shader = UsdShade.Shader.Define(stage, f"{mat_path}/PreviewSurface")
+    shader.CreateIdAttr("UsdPreviewSurface")
+    shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(0.12, 0.45, 0.88))
+    shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.25)
+    shader.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.1)
+    mat.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
 
     # Create snowboard rigid body prim under ankle_left, oriented horizontally in world frame
     board_path = f"{left_prim.GetPath()}/{cfg.board_prim_name}"
@@ -149,9 +158,11 @@ def main() -> None:
     box = UsdGeom.Cube.Define(stage, f"{board_path}/board_geom")
     box.CreateSizeAttr(1.0)
     box.AddScaleOp().Set(Gf.Vec3f(cfg.length, cfg.width, cfg.thickness))
-    box.CreateDisplayColorAttr([Gf.Vec3f(0.15, 0.45, 0.85)])
+    box.CreateDisplayColorAttr([Gf.Vec3f(0.12, 0.45, 0.88)])
     UsdPhysics.CollisionAPI.Apply(box.GetPrim())
-    UsdShade.MaterialBindingAPI.Apply(box.GetPrim()).Bind(mat, UsdShade.Tokens.weakerThanDescendants, "physics")
+    binding = UsdShade.MaterialBindingAPI.Apply(box.GetPrim())
+    binding.Bind(mat)
+    binding.Bind(mat, UsdShade.Tokens.weakerThanDescendants, "physics")
 
     # Rigidly attach snowboard to ankle_left (tree link) with exact pos + rot
     left_joint = UsdPhysics.FixedJoint.Define(stage, f"{left_prim.GetPath()}/left_ankle_to_snowboard")

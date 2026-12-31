@@ -1,8 +1,7 @@
 """RSL-RL training entry point for Microduck on Isaac Lab 3.1.0 (uv).
 
-Supports Kit-less Newton (default) as well as OvPhysX and Isaac Sim PhysX backends:
-    uv run python scripts/train.py \
-        --task Microduck-Snowboard-Slope-v0 --num_envs 2048 --physics newton_mjwarp --headless
+Supports multi-backend switching (``newton_mjwarp``, ``ovphysx``, ``isaacsim_physx``)
+and optional single-duck follow camera (``--watch_env <idx>``).
 """
 
 from __future__ import annotations
@@ -25,6 +24,12 @@ def parse_args() -> argparse.Namespace:
         choices=("newton_mjwarp", "ovphysx", "isaacsim_physx"),
         help="Isaac Lab 3.1.0 physics backend.",
     )
+    parser.add_argument(
+        "--watch_env",
+        type=int,
+        default=None,
+        help="Optional env index to follow with a side-rear oblique camera (default: global view).",
+    )
     parser.add_argument("--max_iterations", type=int, default=None, help="Override PPO iterations.")
     parser.add_argument("--seed", type=int, default=42, help="Random seed.")
     add_launcher_args(parser)
@@ -42,6 +47,7 @@ def main() -> None:
 
     import microduck_isaaclab.tasks  # noqa: F401  (registers Gymnasium tasks)
     from microduck_isaaclab.tasks.physics_preset import make_physics_cfg
+    from microduck_isaaclab.tasks.viewer_utils import apply_watch_env
 
     env_cfg = load_cfg_from_registry(args.task, "env_cfg_entry_point")
     agent_cfg = load_cfg_from_registry(args.task, "rsl_rl_cfg_entry_point")
@@ -50,6 +56,9 @@ def main() -> None:
     env_cfg.seed = args.seed
     env_cfg.sim.physics = make_physics_cfg(args.physics)
     env_cfg.sim.use_newton_actuators = False
+    if apply_watch_env(env_cfg.viewer, args.watch_env, args.num_envs):
+        print(f"[train] Camera locked onto env_index={args.watch_env} (side-rear oblique follow)")
+
     agent_cfg.seed = args.seed
     if args.max_iterations is not None:
         agent_cfg.max_iterations = args.max_iterations
