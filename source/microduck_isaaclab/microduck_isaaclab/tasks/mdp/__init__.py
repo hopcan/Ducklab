@@ -160,9 +160,14 @@ def reset_on_slope_pose(
     deg_max: float = 18.0,
     yaw_range: tuple[float, float] = (-0.06, 0.06),
     xy_jitter: float = 0.05,
+    spawn_height_above_slope: float = 0.125,
     asset_name: str = "robot",
 ) -> None:
-    """Spawn robots pitched parallel to their slope with zero initial velocity."""
+    """Spawn robots pitched parallel to their slope with zero initial velocity.
+
+    ``spawn_height_above_slope`` is the exact world-Z height of ``trunk_base`` above
+    the ramp surface (measured resting height on snowboard is ~0.120 m, +5 mm clearance).
+    """
     if env_ids is None or isinstance(env_ids, slice):
         env_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.long)
     if env_ids.numel() == 0:
@@ -181,7 +186,7 @@ def reset_on_slope_pose(
 
     root_state[:, 0] = origins[:, 0] + dx
     root_state[:, 1] = origins[:, 1] + dy
-    root_state[:, 2] = origins[:, 2] + root_state[:, 2] + dz
+    root_state[:, 2] = origins[:, 2] + spawn_height_above_slope + dz
 
     # Pitch robot by +theta around Y so the snowboard sits flush on the +x downhill ramp,
     # composed with a small yaw perturbation around Z: q = q_z(yaw) * q_y(theta)
