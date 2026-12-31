@@ -27,8 +27,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--task", type=str, default="Microduck-Snowboard-Slope-v0", help="Gym task id.")
     parser.add_argument("--slope_deg", type=float, default=15.0, help="Slope angle in degrees (default: 15.0).")
     parser.add_argument("--ramp_length", type=float, default=40.0, help="Downhill ramp length [m] (default: 40.0).")
-    parser.add_argument("--runout_length", type=float, default=10.0, help="Flat runout length [m] (default: 10.0).")
-    parser.add_argument("--track_width", type=float, default=8.0, help="Track width [m] (default: 8.0).")
+    parser.add_argument(
+        "--runout_length",
+        type=float,
+        default=0.0,
+        help="Optional flat runout [m] (keep 0.0 for pure convex zero-gap collision in MJWarp).",
+    )
+    parser.add_argument("--track_width", type=float, default=12.0, help="Track width [m] (default: 12.0).")
     parser.add_argument("--num_envs", type=int, default=1, help="Number of parallel evaluation envs.")
     parser.add_argument("--duration_s", type=float, default=30.0, help="Maximum evaluation duration [s].")
     parser.add_argument(
@@ -71,13 +76,15 @@ def _configure_steep_slope_env(env_cfg, args) -> float:
     from microduck_isaaclab.tasks.viewer_utils import apply_watch_env
 
     spawn_offset_x = 1.0
-    total_len = args.ramp_length + args.runout_length + 2.0
+    total_len = args.ramp_length + args.runout_length + 1.0
 
-    # Give each parallel eval env its own lane (num_cols) so multi-env ducks don't collide at t=0
+    # Pure single convex slab (num_rows=1, num_cols=1, border_width=0.0) so MJWarp convex hull
+    # matches the visual slope to 0.000 mm. Parallel envs do not collide with each other in Isaac Lab.
     tg = env_cfg.scene.terrain.terrain_generator
     tg.size = (total_len, args.track_width)
+    tg.border_width = 0.0
     tg.num_rows = 1
-    tg.num_cols = max(1, min(int(args.num_envs), 32))
+    tg.num_cols = 1
     tg.curriculum = False
     tg.sub_terrains = {
         "downhill_slope": make_downhill_slope_terrain_cfg(

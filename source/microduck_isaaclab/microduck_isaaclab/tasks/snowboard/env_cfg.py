@@ -21,11 +21,11 @@ from microduck_isaaclab.layout import JOINT_NAMES
 from microduck_isaaclab.physics import SnowboardForceCfg
 from microduck_isaaclab.tasks import mdp as microduck_mdp
 from microduck_isaaclab.tasks.physics_preset import make_physics_preset_cfg
-from microduck_isaaclab.tasks.snowboard.slope_terrain import (
-    RAMP_DEG_MAX,
-    RAMP_DEG_MIN,
-    make_downhill_slope_terrain_cfg,
-)
+from microduck_isaaclab.tasks.snowboard.slope_terrain import make_downhill_slope_terrain_cfg
+
+# Single pure-convex downhill ramp for training so MJWarp collision matches the visual slope
+# to 0.000 mm (concatenating multiple slopes or a flat border creates a floating convex hull).
+TRAIN_SLOPE_DEG: float = 12.0
 
 
 @configclass
@@ -34,18 +34,18 @@ class SnowboardSceneCfg(InteractiveSceneCfg):
         prim_path="/World/ground",
         terrain_type="generator",
         terrain_generator=TerrainGeneratorCfg(
-            size=(26.0, 4.0),
-            border_width=2.0,
-            num_rows=6,  # Multi-slope training: 5, 8, 11, 14, 17, 20 deg simultaneously
-            num_cols=3,
-            curriculum=True,
+            size=(36.0, 12.0),
+            border_width=0.0,
+            num_rows=1,
+            num_cols=1,
+            curriculum=False,
             sub_terrains={
                 "downhill_slope": make_downhill_slope_terrain_cfg(
                     proportion=1.0,
-                    deg_min=RAMP_DEG_MIN,
-                    deg_max=RAMP_DEG_MAX,
-                    ramp_length=20.0,
-                    runout_length=4.0,
+                    deg_min=TRAIN_SLOPE_DEG,
+                    deg_max=TRAIN_SLOPE_DEG,
+                    ramp_length=35.0,
+                    runout_length=0.0,
                     spawn_offset_x=1.0,
                 ),
             },
@@ -55,7 +55,7 @@ class SnowboardSceneCfg(InteractiveSceneCfg):
             roughness=0.55,
             metallic=0.0,
         ),
-        max_init_terrain_level=None,  # Distribute envs across all slopes (5..20 deg) from iter 0
+        max_init_terrain_level=0,
         physics_material=sim_utils.RigidBodyMaterialCfg(
             static_friction=0.04,
             dynamic_friction=0.03,
@@ -118,8 +118,8 @@ class SnowboardEventsCfg:
         func=microduck_mdp.reset_on_slope_pose,
         mode="reset",
         params={
-            "deg_min": RAMP_DEG_MIN,
-            "deg_max": RAMP_DEG_MAX,
+            "deg_min": TRAIN_SLOPE_DEG,
+            "deg_max": TRAIN_SLOPE_DEG,
             "yaw_range": (-0.06, 0.06),
             "xy_jitter": 0.05,
         },
@@ -137,8 +137,8 @@ class SnowboardEventsCfg:
         params={
             "board_body_name": "snowboard",
             "force_cfg": SnowboardForceCfg(),
-            "deg_min": RAMP_DEG_MIN,
-            "deg_max": RAMP_DEG_MAX,
+            "deg_min": TRAIN_SLOPE_DEG,
+            "deg_max": TRAIN_SLOPE_DEG,
         },
     )
 

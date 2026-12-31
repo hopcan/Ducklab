@@ -69,12 +69,16 @@ def downhill_slope_terrain(difficulty: float, cfg):
     ramp_cz = 0.5 * drop - 0.5 * thickness * math.cos(angle)
     ramp.apply_translation([ramp_cx, 0.5 * width, ramp_cz])
 
-    # 2) Flat runout slab at z = 0.0 (flush with terrain border), x in [ramp_len, ramp_len + runout_len]
-    runout = trimesh.creation.box(extents=[runout_len, width, thickness])
-    runout.apply_translation([ramp_len + 0.5 * runout_len, 0.5 * width, -0.5 * thickness])
+    # 2) Optional flat runout slab (disabled by default: concatenating a flat runout onto
+    # an inclined ramp creates a concave L-valley whose convex hull floats above the ramp in MJWarp!)
+    meshes = [ramp]
+    if runout_len > 1e-6:
+        runout = trimesh.creation.box(extents=[runout_len, width, thickness])
+        runout.apply_translation([ramp_len + 0.5 * runout_len, 0.5 * width, -0.5 * thickness])
+        meshes.append(runout)
 
     origin = compute_downhill_origin(cfg.spawn_offset_x, width, angle, ramp_length=ramp_len)
-    return [ramp, runout], origin
+    return meshes, origin
 
 
 def make_downhill_slope_terrain_cfg(**kwargs):
@@ -87,8 +91,8 @@ def make_downhill_slope_terrain_cfg(**kwargs):
         function = downhill_slope_terrain
         deg_min: float = RAMP_DEG_MIN
         deg_max: float = RAMP_DEG_MAX
-        ramp_length: float = 10.0
-        runout_length: float = 4.0
+        ramp_length: float = 35.0
+        runout_length: float = 0.0
         spawn_offset_x: float = 1.0
         thickness: float = 0.5
 
