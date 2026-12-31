@@ -17,56 +17,46 @@ from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.scene import InteractiveSceneCfg
-from isaaclab.terrains import TerrainGeneratorCfg, TerrainImporterCfg
 from isaaclab.utils import configclass
 import isaaclab.envs.mdp as base_mdp
 import isaaclab.sim as sim_utils
 
-from microduck_isaaclab.assets import make_microduck_snowboard_articulation_cfg
+from microduck_isaaclab.assets import DEFAULT_SNOWBOARD_CFG, make_microduck_snowboard_articulation_cfg
 from microduck_isaaclab.layout import JOINT_NAMES
 from microduck_isaaclab.physics import SnowboardForceCfg
 from microduck_isaaclab.tasks import mdp as microduck_mdp
 from microduck_isaaclab.tasks.physics_preset import make_physics_preset_cfg
-from microduck_isaaclab.tasks.snowboard.slope_terrain import make_downhill_slope_terrain_cfg
+from microduck_isaaclab.tasks.snowboard.slope_terrain import (
+    DEFAULT_TRAIN_SLOPE_DEGS,
+    compute_slope_lane_specs,
+    make_slope_cuboid_asset_cfg,
+)
 
-CARVE_SLOPE_DEG: float = 16.0
+# 6 independent wide static cuboid downhill lanes (6..20 deg, 50 m x 24 m each)
+# -> 0.000 mm hull gap in MJWarp + plenty of carving width + full multi-slope training
+CARVE_SLOPE_DEGS: tuple[float, ...] = DEFAULT_TRAIN_SLOPE_DEGS
+CARVE_RAMP_LENGTH: float = 50.0
+CARVE_LANE_WIDTH: float = 24.0
+CARVE_LANE_GAP: float = 4.0
+CARVE_SPAWN_OFFSET_X: float = 1.0
+
+_CARVE_LANE_SPECS = compute_slope_lane_specs(
+    slope_degs=CARVE_SLOPE_DEGS,
+    ramp_length=CARVE_RAMP_LENGTH,
+    lane_width=CARVE_LANE_WIDTH,
+    lane_gap=CARVE_LANE_GAP,
+    spawn_offset_x=CARVE_SPAWN_OFFSET_X,
+)
 
 
 @configclass
 class SnowboardCarveSceneCfg(InteractiveSceneCfg):
-    terrain = TerrainImporterCfg(
-        prim_path="/World/ground",
-        terrain_type="generator",
-        terrain_generator=TerrainGeneratorCfg(
-            # Wide 50 m x 24 m pure single convex slab -> 0.000 mm gap in MJWarp + plenty of carving room
-            size=(51.0, 24.0),
-            border_width=0.0,
-            num_rows=1,
-            num_cols=1,
-            curriculum=False,
-            sub_terrains={
-                "downhill_slope": make_downhill_slope_terrain_cfg(
-                    proportion=1.0,
-                    deg_min=CARVE_SLOPE_DEG,
-                    deg_max=CARVE_SLOPE_DEG,
-                    ramp_length=50.0,
-                    runout_length=0.0,
-                    spawn_offset_x=1.0,
-                ),
-            },
-        ),
-        visual_material=sim_utils.PreviewSurfaceCfg(
-            diffuse_color=(0.92, 0.96, 1.0),
-            roughness=0.55,
-            metallic=0.0,
-        ),
-        max_init_terrain_level=0,
-        physics_material=sim_utils.RigidBodyMaterialCfg(
-            static_friction=0.015,
-            dynamic_friction=0.01,
-            restitution=0.0,
-        ),
-    )
+    slope_0 = make_slope_cuboid_asset_cfg(_CARVE_LANE_SPECS[0], static_friction=0.015, dynamic_friction=0.01)
+    slope_1 = make_slope_cuboid_asset_cfg(_CARVE_LANE_SPECS[1], static_friction=0.015, dynamic_friction=0.01)
+    slope_2 = make_slope_cuboid_asset_cfg(_CARVE_LANE_SPECS[2], static_friction=0.015, dynamic_friction=0.01)
+    slope_3 = make_slope_cuboid_asset_cfg(_CARVE_LANE_SPECS[3], static_friction=0.015, dynamic_friction=0.01)
+    slope_4 = make_slope_cuboid_asset_cfg(_CARVE_LANE_SPECS[4], static_friction=0.015, dynamic_friction=0.01)
+    slope_5 = make_slope_cuboid_asset_cfg(_CARVE_LANE_SPECS[5], static_friction=0.015, dynamic_friction=0.01)
     sky_light = AssetBaseCfg(
         prim_path="/World/skyLight",
         spawn=sim_utils.DomeLightCfg(intensity=1600.0, color=(0.88, 0.94, 1.0)),
@@ -139,8 +129,11 @@ class SnowboardCarveEventsCfg:
         func=microduck_mdp.reset_on_slope_pose,
         mode="reset",
         params={
-            "deg_min": CARVE_SLOPE_DEG,
-            "deg_max": CARVE_SLOPE_DEG,
+            "slope_degs": CARVE_SLOPE_DEGS,
+            "ramp_length": CARVE_RAMP_LENGTH,
+            "lane_width": CARVE_LANE_WIDTH,
+            "lane_gap": CARVE_LANE_GAP,
+            "spawn_offset_x": CARVE_SPAWN_OFFSET_X,
             "yaw_range": (-0.10, 0.10),
             "xy_jitter": 0.10,
         },
@@ -157,6 +150,7 @@ class SnowboardCarveEventsCfg:
         params={
             "board_body_name": "snowboard",
             "force_cfg": SnowboardForceCfg(
+                board_yaw_offset_deg=DEFAULT_SNOWBOARD_CFG.yaw_deg,
                 forward_drag_lin=0.03,
                 forward_drag_quad=0.02,
                 carving_yaw_gain=0.45,
@@ -164,8 +158,7 @@ class SnowboardCarveEventsCfg:
                 max_force_n=8.0,
                 max_torque_nm=0.45,
             ),
-            "deg_min": CARVE_SLOPE_DEG,
-            "deg_max": CARVE_SLOPE_DEG,
+            "slope_degs": CARVE_SLOPE_DEGS,
         },
     )
 
@@ -185,7 +178,11 @@ class SnowboardCarveRewardsCfg:
     edge_align = RewTerm(
         func=microduck_mdp.carve_edge_alignment_reward,
         weight=0.8,
-        params={"command_name": "snowboard_cmd", "deg_slope": CARVE_SLOPE_DEG},
+        params={
+            "command_name": "snowboard_cmd",
+            "slope_degs": CARVE_SLOPE_DEGS,
+            "board_yaw_offset_deg": DEFAULT_SNOWBOARD_CFG.yaw_deg,
+        },
     )
     stance_height = RewTerm(
         func=microduck_mdp.stance_height_above_board_reward,

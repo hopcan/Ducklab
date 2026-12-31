@@ -72,40 +72,57 @@ def main() -> None:
 
     import microduck_isaaclab.tasks  # noqa: F401
     from microduck_isaaclab.tasks.physics_preset import make_physics_cfg
-    from microduck_isaaclab.tasks.snowboard.slope_terrain import make_downhill_slope_terrain_cfg
+    from microduck_isaaclab.tasks.snowboard.slope_terrain import (
+        compute_slope_lane_specs,
+        make_slope_cuboid_asset_cfg,
+    )
     from microduck_isaaclab.tasks.viewer_utils import apply_watch_env
 
     env_cfg = load_cfg_from_registry(args.task, "env_cfg_entry_point")
     agent_cfg = load_cfg_from_registry(args.task, "rsl_rl_cfg_entry_point")
 
-    # Configure wide pure-convex slope
-    tg = env_cfg.scene.terrain.terrain_generator
-    tg.size = (args.ramp_length + 1.0, args.track_width)
-    tg.border_width = 0.0
-    tg.num_rows = 1
-    tg.num_cols = 1
-    tg.curriculum = False
-    tg.sub_terrains = {
-        "downhill_slope": make_downhill_slope_terrain_cfg(
-            proportion=1.0,
-            deg_min=args.slope_deg,
-            deg_max=args.slope_deg,
-            ramp_length=args.ramp_length,
-            runout_length=0.0,
-            spawn_offset_x=1.0,
-        ),
-    }
-    env_cfg.events.reset_base.params["deg_min"] = args.slope_deg
-    env_cfg.events.reset_base.params["deg_max"] = args.slope_deg
-    env_cfg.events.apply_snow_forces.params["deg_min"] = args.slope_deg
-    env_cfg.events.apply_snow_forces.params["deg_max"] = args.slope_deg
+    # Configure wide pure static cuboid slope (identical physics & friction to multi-lane training)
+    spawn_offset_x = 1.0
+    base_phys_mat = getattr(getattr(getattr(env_cfg.scene, "slope_0", None), "spawn", None), "physics_material", None)
+    static_f = float(getattr(base_phys_mat, "static_friction", 0.015))
+    dynamic_f = float(getattr(base_phys_mat, "dynamic_friction", 0.01))
+
+    eval_spec = compute_slope_lane_specs(
+        slope_degs=(float(args.slope_deg),),
+        ramp_length=float(args.ramp_length),
+        lane_width=float(args.track_width),
+        lane_gap=0.0,
+        spawn_offset_x=spawn_offset_x,
+    )[0]
+    env_cfg.scene.slope_0 = make_slope_cuboid_asset_cfg(
+        eval_spec,
+        prim_path="/World/slope_0",
+        static_friction=static_f,
+        dynamic_friction=dynamic_f,
+        restitution=0.0,
+    )
+    for idx in range(1, 6):
+        if hasattr(env_cfg.scene, f"slope_{idx}"):
+            setattr(env_cfg.scene, f"slope_{idx}", None)
+
+    env_cfg.events.reset_base.params["slope_degs"] = (float(args.slope_deg),)
+    env_cfg.events.reset_base.params["ramp_length"] = float(args.ramp_length)
+    env_cfg.events.reset_base.params["lane_width"] = float(args.track_width)
+    env_cfg.events.reset_base.params["lane_gap"] = 0.0
+    env_cfg.events.reset_base.params["spawn_offset_x"] = spawn_offset_x
+    env_cfg.events.apply_snow_forces.params["slope_degs"] = (float(args.slope_deg),)
+    if hasattr(env_cfg.rewards, "edge_align"):
+        env_cfg.rewards.edge_align.params["slope_degs"] = (float(args.slope_deg),)
     env_cfg.commands.snowboard_cmd.resampling_time_range = (999.0, 999.0)  # Script overrides command every step
 
     env_cfg.scene.num_envs = args.num_envs
     env_cfg.episode_length_s = 20.0
     env_cfg.sim.physics = make_physics_cfg(args.physics)
     env_cfg.sim.use_newton_actuators = False
-    apply_watch_env(env_cfg.viewer, args.watch_env, args.num_envs)
+    if not apply_watch_env(env_cfg.viewer, args.watch_env, args.num_envs):
+        sx, sy, sz = eval_spec.spawn_origin
+        env_cfg.viewer.eye = (sx - 1.2, sy + 2.2, sz + 1.0)
+        env_cfg.viewer.lookat = (sx + 1.5, sy, sz - 0.3)
 
     with launch_simulation(env_cfg.sim, args):
         env = gym.make(args.task, cfg=env_cfg)

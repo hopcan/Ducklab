@@ -11,57 +11,47 @@ from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.scene import InteractiveSceneCfg
-from isaaclab.terrains import TerrainGeneratorCfg, TerrainImporterCfg
 from isaaclab.utils import configclass
 import isaaclab.envs.mdp as base_mdp
 import isaaclab.sim as sim_utils
 
-from microduck_isaaclab.assets import make_microduck_snowboard_articulation_cfg
+from microduck_isaaclab.assets import DEFAULT_SNOWBOARD_CFG, make_microduck_snowboard_articulation_cfg
 from microduck_isaaclab.layout import JOINT_NAMES
 from microduck_isaaclab.physics import SnowboardForceCfg
 from microduck_isaaclab.tasks import mdp as microduck_mdp
 from microduck_isaaclab.tasks.physics_preset import make_physics_preset_cfg
-from microduck_isaaclab.tasks.snowboard.slope_terrain import make_downhill_slope_terrain_cfg
+from microduck_isaaclab.tasks.snowboard.slope_terrain import (
+    DEFAULT_TRAIN_SLOPE_DEGS,
+    compute_slope_lane_specs,
+    make_slope_cuboid_asset_cfg,
+)
 
-# Single pure-convex downhill ramp for training so MJWarp collision matches the visual slope
-# to 0.000 mm (concatenating multiple slopes or a flat border creates a floating convex hull).
-TRAIN_SLOPE_DEG: float = 12.0
+# 6 independent static cuboid downhill lanes (6..20 deg): each lane is a native box primitive
+# in MJWarp so contact matches the visual slope to 0.000 mm (gap = +0.004 m = half board thickness)
+# while restoring full multi-slope generalization.
+TRAIN_SLOPE_DEGS: tuple[float, ...] = DEFAULT_TRAIN_SLOPE_DEGS
+TRAIN_RAMP_LENGTH: float = 40.0
+TRAIN_LANE_WIDTH: float = 12.0
+TRAIN_LANE_GAP: float = 4.0
+TRAIN_SPAWN_OFFSET_X: float = 1.0
+
+_TRAIN_LANE_SPECS = compute_slope_lane_specs(
+    slope_degs=TRAIN_SLOPE_DEGS,
+    ramp_length=TRAIN_RAMP_LENGTH,
+    lane_width=TRAIN_LANE_WIDTH,
+    lane_gap=TRAIN_LANE_GAP,
+    spawn_offset_x=TRAIN_SPAWN_OFFSET_X,
+)
 
 
 @configclass
 class SnowboardSceneCfg(InteractiveSceneCfg):
-    terrain = TerrainImporterCfg(
-        prim_path="/World/ground",
-        terrain_type="generator",
-        terrain_generator=TerrainGeneratorCfg(
-            size=(36.0, 12.0),
-            border_width=0.0,
-            num_rows=1,
-            num_cols=1,
-            curriculum=False,
-            sub_terrains={
-                "downhill_slope": make_downhill_slope_terrain_cfg(
-                    proportion=1.0,
-                    deg_min=TRAIN_SLOPE_DEG,
-                    deg_max=TRAIN_SLOPE_DEG,
-                    ramp_length=35.0,
-                    runout_length=0.0,
-                    spawn_offset_x=1.0,
-                ),
-            },
-        ),
-        visual_material=sim_utils.PreviewSurfaceCfg(
-            diffuse_color=(0.92, 0.96, 1.0),  # Snow-white with subtle icy-blue tint (RTX)
-            roughness=0.55,
-            metallic=0.0,
-        ),
-        max_init_terrain_level=0,
-        physics_material=sim_utils.RigidBodyMaterialCfg(
-            static_friction=0.04,
-            dynamic_friction=0.03,
-            restitution=0.0,
-        ),
-    )
+    slope_0 = make_slope_cuboid_asset_cfg(_TRAIN_LANE_SPECS[0])
+    slope_1 = make_slope_cuboid_asset_cfg(_TRAIN_LANE_SPECS[1])
+    slope_2 = make_slope_cuboid_asset_cfg(_TRAIN_LANE_SPECS[2])
+    slope_3 = make_slope_cuboid_asset_cfg(_TRAIN_LANE_SPECS[3])
+    slope_4 = make_slope_cuboid_asset_cfg(_TRAIN_LANE_SPECS[4])
+    slope_5 = make_slope_cuboid_asset_cfg(_TRAIN_LANE_SPECS[5])
     sky_light = AssetBaseCfg(
         prim_path="/World/skyLight",
         spawn=sim_utils.DomeLightCfg(intensity=1600.0, color=(0.88, 0.94, 1.0)),
@@ -118,8 +108,11 @@ class SnowboardEventsCfg:
         func=microduck_mdp.reset_on_slope_pose,
         mode="reset",
         params={
-            "deg_min": TRAIN_SLOPE_DEG,
-            "deg_max": TRAIN_SLOPE_DEG,
+            "slope_degs": TRAIN_SLOPE_DEGS,
+            "ramp_length": TRAIN_RAMP_LENGTH,
+            "lane_width": TRAIN_LANE_WIDTH,
+            "lane_gap": TRAIN_LANE_GAP,
+            "spawn_offset_x": TRAIN_SPAWN_OFFSET_X,
             "yaw_range": (-0.06, 0.06),
             "xy_jitter": 0.05,
         },
@@ -136,9 +129,10 @@ class SnowboardEventsCfg:
         interval_range_s=(0.005, 0.005),
         params={
             "board_body_name": "snowboard",
-            "force_cfg": SnowboardForceCfg(),
-            "deg_min": TRAIN_SLOPE_DEG,
-            "deg_max": TRAIN_SLOPE_DEG,
+            "force_cfg": SnowboardForceCfg(
+                board_yaw_offset_deg=DEFAULT_SNOWBOARD_CFG.yaw_deg,
+            ),
+            "slope_degs": TRAIN_SLOPE_DEGS,
         },
     )
 

@@ -66,64 +66,87 @@ def parse_args() -> argparse.Namespace:
 
 
 def _configure_steep_slope_env(env_cfg, args) -> float:
-    """Override terrain, events, and friction on ``env_cfg`` for steep long evaluation.
+    """Override slope cuboid, events, and friction on ``env_cfg`` for steep long evaluation.
 
+    Uses the exact same static cuboid lane builder as training (single lane at ``--slope_deg``)
+    so MJWarp box contact matches training physics to 0.000 mm.
     Returns the target completion distance ``goal_distance_m``.
     """
+    import copy
+
+    from microduck_isaaclab.assets import DEFAULT_SNOWBOARD_CFG
     from microduck_isaaclab.physics import SnowboardForceCfg
     from microduck_isaaclab.tasks.physics_preset import make_physics_cfg
-    from microduck_isaaclab.tasks.snowboard.slope_terrain import make_downhill_slope_terrain_cfg
+    from microduck_isaaclab.tasks.snowboard.slope_terrain import (
+        compute_slope_lane_specs,
+        make_slope_cuboid_asset_cfg,
+    )
     from microduck_isaaclab.tasks.viewer_utils import apply_watch_env
 
     spawn_offset_x = 1.0
-    total_len = args.ramp_length + args.runout_length + 1.0
+    if float(args.runout_length) > 1e-6:
+        print(
+            f"[eval_steep_slope] Note: ignoring --runout_length={args.runout_length:.1f} m "
+            "to keep pure static cuboid zero-gap collision in MJWarp."
+        )
 
-    # Pure single convex slab (num_rows=1, num_cols=1, border_width=0.0) so MJWarp convex hull
-    # matches the visual slope to 0.000 mm. Parallel envs do not collide with each other in Isaac Lab.
-    tg = env_cfg.scene.terrain.terrain_generator
-    tg.size = (total_len, args.track_width)
-    tg.border_width = 0.0
-    tg.num_rows = 1
-    tg.num_cols = 1
-    tg.curriculum = False
-    tg.sub_terrains = {
-        "downhill_slope": make_downhill_slope_terrain_cfg(
-            proportion=1.0,
-            deg_min=args.slope_deg,
-            deg_max=args.slope_deg,
-            ramp_length=args.ramp_length,
-            runout_length=args.runout_length,
-            spawn_offset_x=spawn_offset_x,
-        ),
-    }
-    env_cfg.scene.terrain.max_init_terrain_level = 0
-
-    # Scale terrain, snowboard rigid-body material & anisotropic snow forces for stress testing
     f_scale = max(0.05, float(args.friction_scale))
-    env_cfg.scene.terrain.physics_material.static_friction *= f_scale
-    env_cfg.scene.terrain.physics_material.dynamic_friction *= f_scale
+    eval_spec = compute_slope_lane_specs(
+        slope_degs=(float(args.slope_deg),),
+        ramp_length=float(args.ramp_length),
+        lane_width=float(args.track_width),
+        lane_gap=0.0,
+        spawn_offset_x=spawn_offset_x,
+    )[0]
+
+    # Single pure static cuboid lane matching training geometry & contact physics
+    base_phys_mat = getattr(getattr(getattr(env_cfg.scene, "slope_0", None), "spawn", None), "physics_material", None)
+    base_static_f = float(getattr(base_phys_mat, "static_friction", 0.04))
+    base_dynamic_f = float(getattr(base_phys_mat, "dynamic_friction", 0.03))
+    env_cfg.scene.slope_0 = make_slope_cuboid_asset_cfg(
+        eval_spec,
+        prim_path="/World/slope_0",
+        static_friction=base_static_f * f_scale,
+        dynamic_friction=base_dynamic_f * f_scale,
+        restitution=0.0,
+    )
+    for idx in range(1, 6):
+        if hasattr(env_cfg.scene, f"slope_{idx}"):
+            setattr(env_cfg.scene, f"slope_{idx}", None)
+
     if hasattr(env_cfg.events, "snowboard_friction"):
         env_cfg.events.snowboard_friction.params["static_friction_range"] = (0.03 * f_scale, 0.03 * f_scale)
         env_cfg.events.snowboard_friction.params["dynamic_friction_range"] = (0.025 * f_scale, 0.025 * f_scale)
 
-    force_cfg = SnowboardForceCfg()
+    base_force_cfg = env_cfg.events.apply_snow_forces.params.get("force_cfg")
+    if base_force_cfg is None:
+        force_cfg = SnowboardForceCfg(board_yaw_offset_deg=DEFAULT_SNOWBOARD_CFG.yaw_deg)
+    else:
+        force_cfg = copy.deepcopy(base_force_cfg)
     force_cfg.forward_drag_lin *= f_scale
     force_cfg.forward_drag_quad *= f_scale
     force_cfg.lateral_drag_lin *= f_scale
     force_cfg.lateral_drag_quad *= f_scale
 
-    # Align spawn pitch & slope normal with the exact target slope angle
-    env_cfg.events.reset_base.params["deg_min"] = args.slope_deg
-    env_cfg.events.reset_base.params["deg_max"] = args.slope_deg
-    env_cfg.events.apply_snow_forces.params["deg_min"] = args.slope_deg
-    env_cfg.events.apply_snow_forces.params["deg_max"] = args.slope_deg
+    # Align spawn lane & slope normal with the exact target slope angle
+    env_cfg.events.reset_base.params["slope_degs"] = (float(args.slope_deg),)
+    env_cfg.events.reset_base.params["ramp_length"] = float(args.ramp_length)
+    env_cfg.events.reset_base.params["lane_width"] = float(args.track_width)
+    env_cfg.events.reset_base.params["lane_gap"] = 0.0
+    env_cfg.events.reset_base.params["spawn_offset_x"] = spawn_offset_x
+    env_cfg.events.apply_snow_forces.params["slope_degs"] = (float(args.slope_deg),)
     env_cfg.events.apply_snow_forces.params["force_cfg"] = force_cfg
+    if hasattr(env_cfg.rewards, "edge_align"):
+        env_cfg.rewards.edge_align.params["slope_degs"] = (float(args.slope_deg),)
 
     env_cfg.scene.num_envs = args.num_envs
     env_cfg.episode_length_s = max(float(args.duration_s) + 5.0, 20.0)
     env_cfg.sim.physics = make_physics_cfg(args.physics)
     env_cfg.sim.use_newton_actuators = False
-    apply_watch_env(env_cfg.viewer, args.watch_env, args.num_envs)
+    if not apply_watch_env(env_cfg.viewer, args.watch_env, args.num_envs):
+        sx, sy, sz = eval_spec.spawn_origin
+        env_cfg.viewer.eye = (sx - 1.2, sy + 2.2, sz + 1.0)
+        env_cfg.viewer.lookat = (sx + 1.5, sy, sz - 0.3)
 
     return max(1.0, float(args.ramp_length) - spawn_offset_x - 0.5)
 

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+from typing import Sequence
+
 import torch
 
 from microduck_isaaclab.layout import HOME_JOINT_POS, JOINT_NAMES, SNOWBOARD_HOME_JOINT_POS
@@ -10,6 +13,11 @@ from microduck_isaaclab.physics.snowboard_forces import (
     compute_edge_angle,
     compute_snowboard_edge_forces,
     quat_rotate,
+    quat_rotate_inverse,
+)
+from microduck_isaaclab.tasks.snowboard.slope_terrain import (
+    DEFAULT_BOARD_BOTTOM_OFFSET,
+    DEFAULT_SPAWN_CLEARANCE,
 )
 
 
@@ -160,6 +168,8 @@ def carve_edge_alignment_reward(
     env,
     command_name: str = "snowboard_cmd",
     deg_slope: float = 12.0,
+    slope_degs: Sequence[float] | None = None,
+    board_yaw_offset_deg: float = 0.0,
     asset_name: str = "robot",
     board_body_name: str = "snowboard",
 ) -> torch.Tensor:
@@ -174,16 +184,15 @@ def carve_edge_alignment_reward(
     v_cmd = cmd[:, 0]
     yaw_cmd = cmd[:, 2]
 
-    import math
+    all_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.long)
+    theta = _resolve_env_slope_angles(env, all_ids, slope_degs=slope_degs, deg_min=deg_slope, deg_max=deg_slope)
+    slope_normal = torch.stack([torch.sin(theta), torch.zeros_like(theta), torch.cos(theta)], dim=-1)
 
-    theta = math.radians(deg_slope)
-    slope_normal = torch.tensor(
-        [math.sin(theta), 0.0, math.cos(theta)],
-        device=env.device,
-        dtype=torch.float32,
-    ).expand(env.num_envs, 3)
-
-    edge_angle = compute_edge_angle(asset.data.body_quat_w[:, bid, :], slope_normal_w=slope_normal)
+    edge_angle = compute_edge_angle(
+        asset.data.body_quat_w[:, bid, :],
+        slope_normal_w=slope_normal,
+        board_yaw_offset_deg=board_yaw_offset_deg,
+    )
     # Target lean ~0.25 rad * yaw_cmd when carving; neutral when going straight/stopping
     target_edge = torch.clamp(0.25 * yaw_cmd, min=-0.35, max=0.35)
     is_carving = (v_cmd > 0.1) & (torch.abs(yaw_cmd) > 0.15)
@@ -244,7 +253,45 @@ def _env_slope_angles(env, env_ids: torch.Tensor, deg_min: float, deg_max: float
     else:
         diff = torch.full((env_ids.numel(),), 0.5, device=env.device, dtype=torch.float32)
     deg = deg_min + diff * (deg_max - deg_min)
-    return deg * (3.141592653589793 / 180.0)
+    return deg * (math.pi / 180.0)
+
+
+def _resolve_env_slope_angles(
+    env,
+    env_ids: torch.Tensor,
+    slope_degs: Sequence[float] | None,
+    deg_min: float,
+    deg_max: float,
+) -> torch.Tensor:
+    """Return exact per-env slope angle [rad] from static cuboid lanes (or legacy terrain fallback)."""
+    if slope_degs is not None and len(slope_degs) > 0:
+        degs_t = torch.tensor(list(slope_degs), device=env.device, dtype=torch.float32)
+        lane_idx = env_ids % degs_t.numel()
+        return degs_t[lane_idx] * (math.pi / 180.0)
+    return _env_slope_angles(env, env_ids, deg_min=deg_min, deg_max=deg_max)
+
+
+def _env_lane_angles_and_origins(
+    env,
+    env_ids: torch.Tensor,
+    slope_degs: Sequence[float],
+    ramp_length: float,
+    lane_width: float,
+    lane_gap: float,
+    spawn_offset_x: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Compute exact per-env slope angle [rad] and lane spawn surface origin ``(N, 3)``."""
+    degs_t = torch.tensor(list(slope_degs), device=env.device, dtype=torch.float32)
+    n_lanes = degs_t.numel()
+    lane_idx = env_ids % n_lanes
+    theta = degs_t[lane_idx] * (math.pi / 180.0)
+
+    pitch_y = float(lane_width) + float(lane_gap)
+    origin_x = torch.full_like(theta, float(spawn_offset_x))
+    origin_y = (lane_idx.float() - 0.5 * (n_lanes - 1)) * pitch_y
+    origin_z = (float(ramp_length) - float(spawn_offset_x)) * torch.tan(theta)
+    origins = torch.stack([origin_x, origin_y, origin_z], dim=-1)
+    return theta, origins
 
 
 def apply_snowboard_anisotropic_forces(
@@ -255,6 +302,7 @@ def apply_snowboard_anisotropic_forces(
     force_cfg: SnowboardForceCfg | None = None,
     deg_min: float = 3.0,
     deg_max: float = 18.0,
+    slope_degs: Sequence[float] | None = None,
 ) -> None:
     """Inject anisotropic glide drag and edge carving forces onto the snowboard body."""
     asset = env.scene[asset_name]
@@ -268,7 +316,7 @@ def apply_snowboard_anisotropic_forces(
     quat_w = asset.data.body_quat_w[:, bid, :]
 
     all_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.long)
-    theta = _env_slope_angles(env, all_ids, deg_min=deg_min, deg_max=deg_max)
+    theta = _resolve_env_slope_angles(env, all_ids, slope_degs=slope_degs, deg_min=deg_min, deg_max=deg_max)
     # Ramp descends along +x -> outward surface normal tilts forward (+sin(theta), 0, cos(theta))
     slope_normal_w = torch.stack([torch.sin(theta), torch.zeros_like(theta), torch.cos(theta)], dim=-1)
 
@@ -281,8 +329,14 @@ def apply_snowboard_anisotropic_forces(
     )
     force_w = torch.nan_to_num(force_w, nan=0.0, posinf=0.0, neginf=0.0)
     torque_w = torch.nan_to_num(torque_w, nan=0.0, posinf=0.0, neginf=0.0)
-    forces = force_w.unsqueeze(1)
-    torques = torque_w.unsqueeze(1)
+
+    # Isaac Lab's set_external_force_and_torque interprets wrenches in the target body's LOCAL
+    # frame by default (is_global=False). Rotate world-frame (force_w, torque_w) into the
+    # snowboard body frame so the applied world wrench matches (force_w, torque_w) across all backends.
+    force_b = quat_rotate_inverse(quat_w, force_w)
+    torque_b = quat_rotate_inverse(quat_w, torque_w)
+    forces = force_b.unsqueeze(1)
+    torques = torque_b.unsqueeze(1)
     asset.set_external_force_and_torque(forces, torques, body_ids=[bid])
 
 
@@ -308,14 +362,23 @@ def reset_on_slope_pose(
     deg_max: float = 18.0,
     yaw_range: tuple[float, float] = (-0.06, 0.06),
     xy_jitter: float = 0.05,
-    spawn_height_above_slope: float = 0.165,
+    spawn_height_above_slope: float | None = None,
+    board_bottom_offset: float = DEFAULT_BOARD_BOTTOM_OFFSET,
+    spawn_clearance: float = DEFAULT_SPAWN_CLEARANCE,
+    slope_degs: Sequence[float] | None = None,
+    ramp_length: float = 40.0,
+    lane_width: float = 12.0,
+    lane_gap: float = 4.0,
+    spawn_offset_x: float = 1.0,
     asset_name: str = "robot",
 ) -> None:
-    """Spawn robots pitched parallel to their slope with zero initial velocity.
+    """Spawn robots pitched parallel to their assigned slope with gentle flush clearance.
 
-    ``spawn_height_above_slope`` is the world-Z height of ``trunk_base`` above the ramp
-    surface (~0.134 / cos(18 deg) = 0.141 m + ~2.4 cm clearance -> 0.165 m so the
-    0.28 m board never clips the steepest 18 deg slope at t=0).
+    When ``slope_degs`` is provided, environments are assigned round-robin across the
+    independent static cuboid slope lanes (``lane_idx = env_id % len(slope_degs)``).
+    When ``spawn_height_above_slope`` is ``None`` (default), the world-Z offset adapts to
+    each lane's slope angle as ``(board_bottom_offset + spawn_clearance) / cos(theta)``
+    (~0.139 m at 6 deg up to ~0.147 m at 20 deg, keeping ~5 mm normal clearance).
     """
     if env_ids is None or isinstance(env_ids, slice):
         env_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.long)
@@ -326,16 +389,33 @@ def reset_on_slope_pose(
     n = env_ids.numel()
     root_state = asset.data.default_root_state[env_ids].clone()
 
-    # Position at terrain origin + small jitter along the slope
-    origins = env.scene.env_origins[env_ids]
+    if slope_degs is not None and len(slope_degs) > 0:
+        theta, origins = _env_lane_angles_and_origins(
+            env,
+            env_ids,
+            slope_degs=slope_degs,
+            ramp_length=ramp_length,
+            lane_width=lane_width,
+            lane_gap=lane_gap,
+            spawn_offset_x=spawn_offset_x,
+        )
+    else:
+        origins = env.scene.env_origins[env_ids]
+        theta = _env_slope_angles(env, env_ids, deg_min=deg_min, deg_max=deg_max)
+
+    # Small jitter along the slope surface
     dx = torch.empty(n, device=env.device).uniform_(-xy_jitter, xy_jitter)
     dy = torch.empty(n, device=env.device).uniform_(-xy_jitter, xy_jitter)
-    theta = _env_slope_angles(env, env_ids, deg_min=deg_min, deg_max=deg_max)
     dz = -dx * torch.tan(theta)
+
+    if spawn_height_above_slope is None:
+        spawn_z = (float(board_bottom_offset) + float(spawn_clearance)) / torch.cos(theta)
+    else:
+        spawn_z = torch.full_like(theta, float(spawn_height_above_slope))
 
     root_state[:, 0] = origins[:, 0] + dx
     root_state[:, 1] = origins[:, 1] + dy
-    root_state[:, 2] = origins[:, 2] + spawn_height_above_slope + dz
+    root_state[:, 2] = origins[:, 2] + spawn_z + dz
 
     # Pitch robot by +theta around Y so the snowboard sits flush on the +x downhill ramp,
     # composed with a small yaw perturbation around Z: q = q_z(yaw) * q_y(theta)
