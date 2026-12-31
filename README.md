@@ -146,6 +146,18 @@ cd ~/PanYiWei/IsaacLab && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Duc
 cd ~/PanYiWei/IsaacLab && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/eval_steep_slope.py --checkpoint ~/PanYiWei/IsaacLab/logs/rsl_rl/microduck_snowboard_slope/$(ls -t ~/PanYiWei/IsaacLab/logs/rsl_rl/microduck_snowboard_slope/ | head -n 1)/model_499.pt --slope_deg 18 --ramp_length 40 --num_envs 32 --headless
 ```
 
+## 6. Unified Glide + Carving + Edge-Brake Stop (`Microduck-Snowboard-Carve-v0`)
+
+Single command-conditioned policy reusing `mouth-v1` `twist_cmd = [v_cmd, 0, yaw_rate_cmd]` (`v_cmd=0` triggers standing edge-brake stop, `yaw_rate_cmd` steers left/right carving):
+
+```bash
+# Train from scratch (or add --resume_checkpoint <slope_model.pt> to warm-start from Slope-v0)
+cd ~/PanYiWei/IsaacLab && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py --task Microduck-Snowboard-Carve-v0 --num_envs 2048 --max_iterations 1500 --physics newton_mjwarp
+
+# Evaluate scripted 14 s sequence (Straight -> Carve-L -> Carve-R -> Edge-Stop) in viser:
+cd ~/PanYiWei/IsaacLab && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/eval_carve_stop.py --checkpoint $(ls -t ~/PanYiWei/IsaacLab/logs/rsl_rl/microduck_snowboard_carve/$(ls -t ~/PanYiWei/IsaacLab/logs/rsl_rl/microduck_snowboard_carve/ | head -n 1)/model_*.pt | head -n 1) --num_envs 1 --viz viser
+```
+
 ## Tuning the Snowboard
 
 - Board geometry, mass, D6 loop compliance, low isotropic friction: `source/microduck_isaaclab/microduck_isaaclab/assets/snowboard_cfg.py`

@@ -27,3 +27,13 @@ if gym is not None:
             "rsl_rl_cfg_entry_point": "microduck_isaaclab.tasks.snowboard.rsl_rl_ppo_cfg:MicroduckSnowboardPPORunnerCfg",
         },
     )
+
+    gym.register(
+        id="Microduck-Snowboard-Carve-v0",
+        entry_point="isaaclab.envs:ManagerBasedRLEnv",
+        disable_env_checker=True,
+        kwargs={
+            "env_cfg_entry_point": "microduck_isaaclab.tasks.snowboard.carve_env_cfg:MicroduckSnowboardCarveEnvCfg",
+            "rsl_rl_cfg_entry_point": "microduck_isaaclab.tasks.snowboard.rsl_rl_ppo_cfg:MicroduckSnowboardCarvePPORunnerCfg",
+        },
+    )

@@ -7,6 +7,7 @@ import torch
 from microduck_isaaclab.layout import HOME_JOINT_POS, JOINT_NAMES, SNOWBOARD_HOME_JOINT_POS
 from microduck_isaaclab.physics.snowboard_forces import (
     SnowboardForceCfg,
+    compute_edge_angle,
     compute_snowboard_edge_forces,
     quat_rotate,
 )
@@ -110,6 +111,78 @@ def snowboard_stall_penalty(
     asset = env.scene[asset_name]
     vx = asset.data.root_lin_vel_w[:, 0]
     return torch.clamp(min_speed - vx, min=0.0) / max(1e-3, min_speed)
+
+
+def carve_speed_tracking_reward(
+    env,
+    command_name: str = "snowboard_cmd",
+    asset_name: str = "robot",
+) -> torch.Tensor:
+    """Track commanded glide speed ``v_cmd`` (>0.1) or edge-brake to full stop (``v_cmd <= 0.1``)."""
+    asset = env.scene[asset_name]
+    cmd = env.command_manager.get_command(command_name)
+    v_cmd = cmd[:, 0]
+
+    vel_b = asset.data.root_lin_vel_b
+    speed = torch.linalg.norm(asset.data.root_lin_vel_w[:, :2], dim=-1)
+    vx_fwd = torch.clamp(vel_b[:, 0], min=0.0)
+
+    is_stop = v_cmd <= 0.1
+    stop_rew = torch.exp(-5.0 * torch.square(speed))
+    glide_rew = torch.exp(-2.0 * torch.square(vx_fwd - v_cmd)) * (vx_fwd > 0.05).float()
+    return torch.where(is_stop, stop_rew, glide_rew)
+
+
+def carve_yaw_rate_tracking_reward(
+    env,
+    command_name: str = "snowboard_cmd",
+    asset_name: str = "robot",
+) -> torch.Tensor:
+    """Track commanded carving yaw rate ``yaw_rate_cmd`` (or stay straight/still when stopping)."""
+    asset = env.scene[asset_name]
+    cmd = env.command_manager.get_command(command_name)
+    v_cmd = cmd[:, 0]
+    yaw_cmd = cmd[:, 2]
+    yaw_vel = asset.data.root_ang_vel_b[:, 2]
+
+    is_stop = v_cmd <= 0.1
+    stop_rew = torch.exp(-3.0 * torch.square(yaw_vel))
+    carve_rew = torch.exp(-2.5 * torch.square(yaw_vel - yaw_cmd))
+    return torch.where(is_stop, stop_rew, carve_rew)
+
+
+def carve_edge_alignment_reward(
+    env,
+    command_name: str = "snowboard_cmd",
+    deg_slope: float = 12.0,
+    asset_name: str = "robot",
+    board_body_name: str = "snowboard",
+) -> torch.Tensor:
+    """Gentle shaping encouraging left edge tilt on left turns and right edge tilt on right turns."""
+    asset = env.scene[asset_name]
+    body_ids, _ = asset.find_bodies(board_body_name)
+    if len(body_ids) == 0:
+        return torch.zeros(env.num_envs, device=env.device, dtype=torch.float32)
+    bid = body_ids[0]
+
+    cmd = env.command_manager.get_command(command_name)
+    v_cmd = cmd[:, 0]
+    yaw_cmd = cmd[:, 2]
+
+    import math
+
+    theta = math.radians(deg_slope)
+    slope_normal = torch.tensor(
+        [math.sin(theta), 0.0, math.cos(theta)],
+        device=env.device,
+        dtype=torch.float32,
+    ).expand(env.num_envs, 3)
+
+    edge_angle = compute_edge_angle(asset.data.body_quat_w[:, bid, :], slope_normal_w=slope_normal)
+    # Target lean ~0.25 rad * yaw_cmd when carving; neutral when going straight/stopping
+    target_edge = torch.clamp(0.25 * yaw_cmd, min=-0.35, max=0.35)
+    is_carving = (v_cmd > 0.1) & (torch.abs(yaw_cmd) > 0.15)
+    return torch.where(is_carving, torch.exp(-6.0 * torch.square(edge_angle - target_edge)), torch.zeros_like(edge_angle))
 
 
 def snowboard_lateral_slip_penalty(env, asset_name: str = "robot") -> torch.Tensor:

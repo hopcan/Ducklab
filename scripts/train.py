@@ -31,6 +31,12 @@ def parse_args() -> argparse.Namespace:
         help="Optional env index to follow with a side-rear oblique camera (default: global view).",
     )
     parser.add_argument("--max_iterations", type=int, default=None, help="Override PPO iterations.")
+    parser.add_argument(
+        "--resume_checkpoint",
+        type=str,
+        default=None,
+        help="Optional .pt checkpoint path to warm-start / fine-tune (e.g. Slope-v0 -> Carve-v0).",
+    )
     parser.add_argument("--seed", type=int, default=42, help="Random seed.")
     add_launcher_args(parser)
     return parser.parse_args()
@@ -71,6 +77,9 @@ def main() -> None:
         env = RslRlVecEnvWrapper(env)
 
         runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=str(run_dir), device=agent_cfg.device)
+        if args.resume_checkpoint:
+            print(f"[train] Warm-starting policy from checkpoint: {args.resume_checkpoint}")
+            runner.load(args.resume_checkpoint)
         runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
         env.close()
 

@@ -21,14 +21,16 @@ import torch
 
 @dataclass
 class SnowboardForceCfg:
-    """Parameters governing anisotropic glide drag and lateral edge grip."""
+    """Parameters governing anisotropic glide drag, lateral edge grip, and carving torque."""
 
     forward_drag_lin: float = 0.08     # Linear drag along board +x [N / (m/s)]
     forward_drag_quad: float = 0.05    # Quadratic aero/snow drag along +x [N / (m/s)^2]
     lateral_drag_lin: float = 2.5      # Base lateral resistance along +y [N / (m/s)]
     lateral_drag_quad: float = 0.4     # High-speed lateral resistance [N / (m/s)^2]
     edge_angle_gain: float = 4.0       # Extra lateral grip per rad^2 of roll edge angle
+    carving_yaw_gain: float = 0.0      # Carving yaw torque from vx * sin(edge_angle) [N*m / (m/s)]
     max_force_n: float = 8.0           # Safety clamp (~0.9x duck weight) to prevent QACC blow-ups [N]
+    max_torque_nm: float = 0.45        # Safety clamp on yaw carving + damping torque [N*m]
     yaw_damping: float = 0.04          # Subtle yaw damping around board +z [N*m / (rad/s)]
 
 
@@ -119,9 +121,12 @@ def compute_snowboard_edge_forces(
     force_local = force_local * scale
 
     torque_local = torch.zeros_like(force_local)
-    torque_local[..., 2] = -cfg.yaw_damping * w_local[..., 2]
+    # Carving yaw torque: tilting onto an edge while moving forward bends the trajectory
+    carve_tau_z = cfg.carving_yaw_gain * vx * torch.sin(edge_angle)
+    tau_z = carve_tau_z - cfg.yaw_damping * w_local[..., 2]
     if drag_scale is not None:
-        torque_local = torque_local * drag_scale
+        tau_z = tau_z * drag_scale.squeeze(-1)
+    torque_local[..., 2] = torch.clamp(tau_z, min=-cfg.max_torque_nm, max=cfg.max_torque_nm)
 
     force_w = quat_rotate(board_quat_w, force_local)
     torque_w = quat_rotate(board_quat_w, torque_local)
