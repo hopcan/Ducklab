@@ -91,10 +91,13 @@ def _configure_steep_slope_env(env_cfg, args) -> float:
     }
     env_cfg.scene.terrain.max_init_terrain_level = 0
 
-    # Scale terrain & anisotropic snow forces for stress testing
+    # Scale terrain, snowboard rigid-body material & anisotropic snow forces for stress testing
     f_scale = max(0.05, float(args.friction_scale))
     env_cfg.scene.terrain.physics_material.static_friction *= f_scale
     env_cfg.scene.terrain.physics_material.dynamic_friction *= f_scale
+    if hasattr(env_cfg.events, "snowboard_friction"):
+        env_cfg.events.snowboard_friction.params["static_friction_range"] = (0.03 * f_scale, 0.03 * f_scale)
+        env_cfg.events.snowboard_friction.params["dynamic_friction_range"] = (0.025 * f_scale, 0.025 * f_scale)
 
     force_cfg = SnowboardForceCfg()
     force_cfg.forward_drag_lin *= f_scale

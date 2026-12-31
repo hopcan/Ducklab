@@ -103,6 +103,17 @@ class SnowboardObservationsCfg:
 
 @configclass
 class SnowboardEventsCfg:
+    snowboard_friction = EventTerm(
+        func=base_mdp.randomize_rigid_body_material,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names="snowboard"),
+            "static_friction_range": (0.02, 0.05),
+            "dynamic_friction_range": (0.02, 0.04),
+            "restitution_range": (0.0, 0.0),
+            "num_buckets": 16,
+        },
+    )
     reset_base = EventTerm(
         func=microduck_mdp.reset_on_slope_pose,
         mode="reset",
