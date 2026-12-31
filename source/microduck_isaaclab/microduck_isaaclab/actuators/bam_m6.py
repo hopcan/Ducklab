@@ -233,6 +233,7 @@ def make_isaaclab_bam_actuator_cfg(**kwargs):
                 cfg=core_cfg,
                 device=self._device,
             )
+            self._needs_buf_seed = torch.ones((self._num_envs,), dtype=torch.bool, device=self._device)
             # Zero out implicit PD gains if present so torque comes purely from BAM
             if hasattr(self, "stiffness") and isinstance(self.stiffness, torch.Tensor):
                 self.stiffness.zero_()
@@ -250,6 +251,10 @@ def make_isaaclab_bam_actuator_cfg(**kwargs):
             else:
                 env_ids_t = torch.tensor(list(env_ids), device=self._device, dtype=torch.long)
             self._core.reset(env_ids=env_ids_t, randomize=True)
+            if env_ids_t is None:
+                self._needs_buf_seed.fill_(True)
+            elif env_ids_t.numel() > 0:
+                self._needs_buf_seed[env_ids_t] = True
 
         def compute(
             self,
@@ -262,6 +267,12 @@ def make_isaaclab_bam_actuator_cfg(**kwargs):
                 if control_action.joint_positions is not None
                 else joint_pos
             )
+            # Seed the delay buffer with actual current joint_pos on the first step after reset,
+            # so delayed commands don't slam from 0.0 rad -> crouch pose and kick the robot airborne!
+            if self._needs_buf_seed.any():
+                seed_ids = torch.nonzero(self._needs_buf_seed, as_tuple=False).squeeze(-1)
+                self._core._cmd_buffer[:, seed_ids, :] = joint_pos[seed_ids].unsqueeze(0)
+                self._needs_buf_seed[seed_ids] = False
             torque, cmd_pos = self._core.compute_torque(target_pos, joint_pos, joint_vel, use_delay=True)
             self.computed_effort = torque
             self.applied_effort = self._clip_effort(torque) if hasattr(self, "_clip_effort") else torque
