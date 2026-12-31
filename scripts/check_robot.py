@@ -59,7 +59,7 @@ def main() -> None:
             prim_path="/World/ground",
             spawn=sim_utils.GroundPlaneCfg(),
         )
-        robot = make_microduck_articulation_cfg(usd_path=args.usd, init_pos=(0.0, 0.0, 0.16))
+        robot = make_microduck_articulation_cfg(usd_path=args.usd, init_pos=(0.0, 0.0, 0.005))
 
     with launch_simulation(sim_cfg, args):
         sim = sim_utils.SimulationContext(sim_cfg)
