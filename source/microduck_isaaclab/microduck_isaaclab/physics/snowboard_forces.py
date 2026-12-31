@@ -25,11 +25,11 @@ class SnowboardForceCfg:
 
     forward_drag_lin: float = 0.08     # Linear drag along board +x [N / (m/s)]
     forward_drag_quad: float = 0.05    # Quadratic aero/snow drag along +x [N / (m/s)^2]
-    lateral_drag_lin: float = 3.5      # Base lateral resistance along +y [N / (m/s)]
-    lateral_drag_quad: float = 1.2     # High-speed lateral resistance [N / (m/s)^2]
-    edge_angle_gain: float = 6.0       # Extra lateral grip per rad^2 of roll edge angle
-    max_force_n: float = 25.0          # Safety clamp to prevent simulation blow-ups [N]
-    yaw_damping: float = 0.05          # Subtle yaw damping around board +z [N*m / (rad/s)]
+    lateral_drag_lin: float = 2.5      # Base lateral resistance along +y [N / (m/s)]
+    lateral_drag_quad: float = 0.4     # High-speed lateral resistance [N / (m/s)^2]
+    edge_angle_gain: float = 4.0       # Extra lateral grip per rad^2 of roll edge angle
+    max_force_n: float = 8.0           # Safety clamp (~0.9x duck weight) to prevent QACC blow-ups [N]
+    yaw_damping: float = 0.04          # Subtle yaw damping around board +z [N*m / (rad/s)]
 
 
 def quat_conjugate(q: torch.Tensor) -> torch.Tensor:

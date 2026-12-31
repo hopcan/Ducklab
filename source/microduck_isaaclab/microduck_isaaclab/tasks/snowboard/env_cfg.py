@@ -170,6 +170,10 @@ class SnowboardTerminationsCfg:
         func=base_mdp.bad_orientation,
         params={"limit_angle": 1.25, "asset_cfg": SceneEntityCfg("robot")},
     )
+    runaway_or_nan = DoneTerm(
+        func=microduck_mdp.runaway_or_nonfinite_termination,
+        params={"max_speed": 8.0},
+    )
 
 
 @configclass

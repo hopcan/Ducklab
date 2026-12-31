@@ -148,9 +148,26 @@ def apply_snowboard_anisotropic_forces(
         cfg=force_cfg,
         slope_normal_w=slope_normal_w,
     )
+    force_w = torch.nan_to_num(force_w, nan=0.0, posinf=0.0, neginf=0.0)
+    torque_w = torch.nan_to_num(torque_w, nan=0.0, posinf=0.0, neginf=0.0)
     forces = force_w.unsqueeze(1)
     torques = torque_w.unsqueeze(1)
     asset.set_external_force_and_torque(forces, torques, body_ids=[bid])
+
+
+def runaway_or_nonfinite_termination(
+    env,
+    max_speed: float = 8.0,
+    asset_name: str = "robot",
+) -> torch.Tensor:
+    """Terminate and reset any env with excessive speed or non-finite state before QACC blows up."""
+    asset = env.scene[asset_name]
+    pos = asset.data.root_pos_w
+    vel = asset.data.root_lin_vel_w
+    ang = asset.data.root_ang_vel_w
+    nonfinite = (~torch.isfinite(pos).all(dim=-1)) | (~torch.isfinite(vel).all(dim=-1)) | (~torch.isfinite(ang).all(dim=-1))
+    speed = torch.linalg.norm(torch.nan_to_num(vel, nan=0.0), dim=-1)
+    return nonfinite | (speed > max_speed)
 
 
 def reset_on_slope_pose(
