@@ -108,8 +108,9 @@ def main() -> None:
             midpoint_w[2] - 0.025 - 0.5 * cfg.thickness + cfg.offset_xyz[2],
         )
 
-    # Desired board world transform: horizontal (+x forward, +y left, +z up) at board_w
+    # Desired board world transform: horizontal at board_w, rotated by cfg.yaw_deg around world +Z
     board_world_tf = Gf.Matrix4d(1.0)
+    board_world_tf.SetRotate(Gf.Rotation(Gf.Vec3d(0.0, 0.0, 1.0), cfg.yaw_deg))
     board_world_tf.SetTranslateOnly(board_w)
 
     # Express board in ankle_left local frame (both translation and rotation!)

@@ -13,6 +13,8 @@ class SnowboardCfg:
     length: float = 0.28
     width: float = 0.11
     thickness: float = 0.008
+    # Yaw rotation around world +Z [deg] (0.0 = length along +X, 90.0 = length along +Y)
+    yaw_deg: float = 90.0
     # Extra mass [kg]
     mass: float = 0.12
 
