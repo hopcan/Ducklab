@@ -1,11 +1,8 @@
 """Custom downhill slope + flat runout terrain for Microduck snowboarding (Isaac Lab 3.1.0).
 
-Inspired by ``microduck_rl/src/mjlab_microduck/tasks/slope_terrain.py``:
-- No flat center pyramid platform — robots spawn directly on the upper section of a
-  continuous ``+x`` downward ramp so gravity initiates smooth gliding with zero push.
-- A flat runout slab joins seamlessly at the bottom of the ramp so robots never fall
-  into the void.
-- Slope angle interpolates linearly with curriculum ``difficulty`` in ``[deg_min, deg_max]``.
+All geometry sits strictly at ``z >= 0.0`` (top of ramp at ``z = +drop``, descending along
+``+x`` to a flat runout at ``z = 0.0`` flush with the terrain border). Keeping the entire
+track above ``z = 0`` prevents any collision with Newton/TerrainImporter's ``z = 0`` plane.
 """
 
 from __future__ import annotations
@@ -32,16 +29,22 @@ def compute_downhill_origin(
     spawn_offset_x: float,
     width: float,
     angle_rad: float,
+    ramp_length: float = 10.0,
 ) -> np.ndarray:
-    """Compute local sub-terrain spawn point ``[x, y, z]`` lying flush on the ramp surface."""
+    """Compute local sub-terrain spawn point ``[x, y, z]`` lying flush on the ramp surface.
+
+    Because the bottom of the ramp sits at ``z = 0.0``, the top of the ramp at ``x = 0``
+    is at ``z = ramp_length * tan(angle)`` and the surface at ``x`` is at
+    ``z = (ramp_length - x) * tan(angle) >= 0``.
+    """
     x = float(spawn_offset_x)
     y = 0.5 * float(width)
-    z = -x * math.tan(float(angle_rad))
+    z = (float(ramp_length) - x) * math.tan(float(angle_rad))
     return np.array([x, y, z], dtype=np.float64)
 
 
 def downhill_slope_terrain(difficulty: float, cfg):
-    """Generate a seamless ``+x`` downhill ramp + flat runout ``trimesh`` sub-terrain."""
+    """Generate a seamless ``+x`` downhill ramp (``z = +drop -> 0``) + flat runout (``z = 0``)."""
     import trimesh
 
     angle = slope_angle_rad(difficulty, cfg.deg_min, cfg.deg_max)
@@ -57,22 +60,20 @@ def downhill_slope_terrain(difficulty: float, cfg):
 
     drop = ramp_len * math.tan(angle)
 
-    # 1) Downhill ramp slab: top surface starts at (x=0, z=0) and descends along +x to (x=ramp_len, z=-drop)
+    # 1) Downhill ramp slab: top surface starts at (x=0, z=+drop) and descends along +x to (x=ramp_len, z=0)
     surf_len = ramp_len / math.cos(angle)
     ramp = trimesh.creation.box(extents=[surf_len, width, thickness])
-    # Rotate by +angle around +Y so +x edge descends (-z)
     rot_y = trimesh.transformations.rotation_matrix(angle, [0.0, 1.0, 0.0])
     ramp.apply_transform(rot_y)
-    # Shift so the top surface passes cleanly through (0, width/2, 0) and (ramp_len, width/2, -drop)
     ramp_cx = 0.5 * ramp_len - 0.5 * thickness * math.sin(angle)
-    ramp_cz = -0.5 * drop - 0.5 * thickness * math.cos(angle)
+    ramp_cz = 0.5 * drop - 0.5 * thickness * math.cos(angle)
     ramp.apply_translation([ramp_cx, 0.5 * width, ramp_cz])
 
-    # 2) Flat runout slab at the bottom (z = -drop), x in [ramp_len, ramp_len + runout_len]
+    # 2) Flat runout slab at z = 0.0 (flush with terrain border), x in [ramp_len, ramp_len + runout_len]
     runout = trimesh.creation.box(extents=[runout_len, width, thickness])
-    runout.apply_translation([ramp_len + 0.5 * runout_len, 0.5 * width, -drop - 0.5 * thickness])
+    runout.apply_translation([ramp_len + 0.5 * runout_len, 0.5 * width, -0.5 * thickness])
 
-    origin = compute_downhill_origin(cfg.spawn_offset_x, width, angle)
+    origin = compute_downhill_origin(cfg.spawn_offset_x, width, angle, ramp_length=ramp_len)
     return [ramp, runout], origin
 
 

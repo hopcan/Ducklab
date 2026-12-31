@@ -73,10 +73,11 @@ def _configure_steep_slope_env(env_cfg, args) -> float:
     spawn_offset_x = 1.0
     total_len = args.ramp_length + args.runout_length + 2.0
 
+    # Give each parallel eval env its own lane (num_cols) so multi-env ducks don't collide at t=0
     tg = env_cfg.scene.terrain.terrain_generator
     tg.size = (total_len, args.track_width)
     tg.num_rows = 1
-    tg.num_cols = 1
+    tg.num_cols = max(1, min(int(args.num_envs), 32))
     tg.curriculum = False
     tg.sub_terrains = {
         "downhill_slope": make_downhill_slope_terrain_cfg(
