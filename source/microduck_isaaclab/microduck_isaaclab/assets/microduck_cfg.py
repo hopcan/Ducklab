@@ -43,7 +43,8 @@ def make_microduck_articulation_cfg(
 
     bam_actuator = make_isaaclab_bam_actuator_cfg(
         joint_names_expr=list(JOINT_NAMES),
-        actuator_effort_limit=1.2,
+        effort_limit_sim=1.2,
+        velocity_limit_sim=12.0,
         use_metal_gears=use_metal_gears,
         kp_fw=200.0,
         vin_range=(6.5, 8.2),

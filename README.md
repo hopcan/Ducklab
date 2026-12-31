@@ -1,143 +1,60 @@
-# DuckLab — Microduck on Isaac Lab 3.1.0 (`uv`)
+# DuckLab (`isaaclab-2.x` 分支 — Isaac Sim 4.5 + Isaac Lab 2.1.0 RTX 彩色雪地版)
 
-Isaac Lab **3.1.0** external project for **Microduck** bipedal walking and closed-loop **snowboarding** RL training, aligned with the `mouth-v1` (65-D obs → 15 actions, 50 Hz) policy contract and **BAM M6** actuator model from `microduck_rl`.
+本分支专为 **NVIDIA Driver 550（CUDA 12.4）+ Isaac Sim 4.5 + Isaac Lab 2.1.0** 定制，提供完整彩色 RTX 渲染、雪白斜坡 PBR 材质 + 天空光照、WebRTC 远程实时观看及 `--video` 一键录制 `.mp4` 演示视频。
 
-Managed completely with **`uv`** and **Python 3.12** (zero conda dependency, zero pollution of other environments).
+> 若需使用免 Isaac Sim 的 **Isaac Lab 3.1.0 + Newton (MJWarp)**，请切回 `main` 分支。
 
-## Key Highlights (Isaac Lab 3.1.0)
+## 1. 服务器独立环境安装（不干扰现有 `~/PanYiWei/IsaacLab` 3.1.0）
 
-- **Multi-backend physics preset** (`tasks/physics_preset.py`):
-  - Default: **`newton_mjwarp`** (Newton / NVIDIA Warp — **Kit-less**, no Isaac Sim required for training!)
-  - Optional: **`ovphysx`** (standalone PhysX without Kit)
-  - Optional: **`isaacsim_physx`** (Isaac Sim 6.3 PhysX backend via `--extra ov`)
-- **Pure-PyTorch BAM M6 actuator** (`actuators/bam_m6.py`): battery sag, voltage control, back-EMF, Coulomb/Stribeck/load friction DR, 3–6 step command delay, metal-gear 1 A current limit.
-- **Anisotropic snowboard force model** (`physics/snowboard_forces.py`): low forward drag along `+x`, strong lateral edge carving resistance along `+y` growing with roll/edge angle.
-
-## Project Layout
-
-```text
-DuckLab/
-├── assets/microduck/                  # robot_groundcontact.xml + 86 STL meshes
-├── config/extension.toml              # Extension metadata (optional for Kit)
-├── source/microduck_isaaclab/
-│   └── microduck_isaaclab/
-│       ├── layout.py                  # mouth-v1 (65D / 15A) single source of truth
-│       ├── actuators/                 # BAM M6 PyTorch core + Isaac Lab ActuatorBase wrapper
-│       ├── assets/                    # ArticulationCfg & parametric SnowboardCfg
-│       ├── physics/                   # Anisotropic snowboard drag & edging force model
-│       └── tasks/
-│           ├── physics_preset.py      # Isaac Lab 3.1.0 multi-backend preset (Newton/OvPhysX/IsaacSim)
-│           ├── mdp/                   # Shared obs, rewards, events
-│           ├── velocity/              # Microduck-Velocity-Flat-v0
-│           └── snowboard/             # Microduck-Snowboard-Slope-v0
-├── scripts/
-│   ├── convert_mjcf.py                # Optional (Isaac Sim / USD): MJCF -> USD
-│   ├── build_snowboard_usd.py         # Optional (Isaac Sim / USD): attach snowboard + D6 loop
-│   ├── check_robot.py                 # Smoke test (supports headless / Newton / USD)
-│   ├── train.py                       # RSL-RL training (uv + Isaac Lab 3.1.0)
-│   ├── play.py                        # Policy replay
-│   └── export_onnx.py                 # Export [1,65]->[1,15] ONNX with normalizer
-└── tests/                             # Pure-Python / PyTorch unit tests (no GPU/Isaac Sim needed)
-```
-
-## 1. Lightweight Local Setup (`uv`, Unit Tests Only)
+建议在服务器新建独立目录 `~/PanYiWei/IsaacLab_2x` 和独立 Python 3.10 环境（`uv` 隔离）：
 
 ```bash
-cd DuckLab
-uv venv --python 3.12 .venv
-source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
-uv pip install -e ".[dev]"
-pytest tests/ -v
+# 1. 新建独立 IsaacLab v2.1.0 目录与 Python 3.10 虚拟环境
+cd ~/PanYiWei && git clone --branch v2.1.0 --depth 1 https://github.com/isaac-sim/IsaacLab.git IsaacLab_2x && cd IsaacLab_2x && uv venv --python 3.10 .venv
+
+# 2. 在该 .venv 中安装 PyTorch (CUDA 12.4) + Isaac Sim 4.5.0
+cd ~/PanYiWei/IsaacLab_2x && uv pip install --python .venv/bin/python torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124
+cd ~/PanYiWei/IsaacLab_2x && uv pip install --python .venv/bin/python "isaacsim[all,extscache]==4.5.0" --extra-index-url https://pypi.nvidia.com
+
+# 3. 安装 Isaac Lab 2.1.0 + rsl_rl
+cd ~/PanYiWei/IsaacLab_2x && source .venv/bin/activate && ./isaaclab.sh --install rsl_rl
+
+# 4. 切换 Ducklab 到 isaaclab-2.x 分支并挂载进 .venv
+cd ~/PanYiWei/Ducklab && git fetch && git checkout isaaclab-2.x && git pull
+cd ~/PanYiWei/IsaacLab_2x && uv pip install --python .venv/bin/python -e ~/PanYiWei/Ducklab"[dev]"
+
+# 5. 跑全套单元测试（14 passed）
+cd ~/PanYiWei/IsaacLab_2x && .venv/bin/python -m pytest ~/PanYiWei/Ducklab/tests/ -v
 ```
 
-## 2. Server Setup (Linux + CUDA GPU, `uv` + Isaac Lab 3.1.0)
-
-Recommended server layout (keep `IsaacLab` and `Ducklab` as sibling directories):
-
-```text
-~/PanYiWei/
-├── IsaacLab/    # v3.1.0
-└── Ducklab/     # this repo
-```
-
-> Make sure conda `base` is deactivated (`conda deactivate`) before running commands, or invoke `.venv/bin/python` explicitly so tests never fall back to Anaconda's Python.
-
-### Setup with Newton Backend + Lightweight MJCF Importer (Recommended)
+## 2. 资产转换与单板闭环装配（彩色蓝色单板）
 
 ```bash
-cd ~/PanYiWei/IsaacLab
-
-# Install Isaac Lab 3.1.0 + lightweight MJCF->USD importer (no full Isaac Sim needed)
-uv sync --extra importers
-
-# Mount Ducklab into IsaacLab/.venv (note: re-run this after any `uv sync`)
-uv pip install --python .venv/bin/python -e ~/PanYiWei/Ducklab"[dev]"
-
-# Run unit tests (should report 11 passed)
-.venv/bin/python -m pytest ~/PanYiWei/Ducklab/tests/ -v
+cd ~/PanYiWei/IsaacLab_2x && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/convert_mjcf.py --input ~/PanYiWei/Ducklab/assets/microduck/robot_groundcontact.xml --output ~/PanYiWei/Ducklab/assets/microduck/microduck.usd --headless
+cd ~/PanYiWei/IsaacLab_2x && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/build_snowboard_usd.py --input ~/PanYiWei/Ducklab/assets/microduck/microduck.usd --output ~/PanYiWei/Ducklab/assets/microduck/microduck_snowboard.usd --headless
+cd ~/PanYiWei/IsaacLab_2x && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/check_robot.py --usd ~/PanYiWei/Ducklab/assets/microduck/microduck_snowboard.usd --steps 200 --headless
 ```
 
-### Optional: Full Isaac Sim 6.3 / OvPhysX Backend
+## 3. 训练、WebRTC 实时观看 & 一键录 `.mp4`
+
+**高速无头训练（推荐正式训练用）：**
+```bash
+cd ~/PanYiWei/IsaacLab_2x && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py --task Microduck-Snowboard-Slope-v0 --num_envs 2048 --max_iterations 3000 --headless
+```
+
+**训练时 WebRTC 远程实时看彩色 RTX 画面：**
+```bash
+cd ~/PanYiWei/IsaacLab_2x && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py --task Microduck-Snowboard-Slope-v0 --num_envs 64 --max_iterations 500 --headless --livestream 2
+```
+
+**回放并一键录制彩色雪地 `.mp4` 演示视频（无需显示器）：**
+```bash
+cd ~/PanYiWei/IsaacLab_2x && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/play.py --task Microduck-Snowboard-Slope-v0 --num_envs 4 --headless --video --video_length 300 --checkpoint logs/rsl_rl/microduck_snowboard_slope/<run>/model_<iter>.pt
+```
+视频自动保存在 `videos/play/`，下载到本地即可直接播放。
+
+## 4. 导出真机 ONNX（`[1, 65] -> [1, 15]`）
 
 ```bash
-cd ~/PanYiWei/IsaacLab
-uv sync --extra ov
-uv pip install --python .venv/bin/python -e ~/PanYiWei/Ducklab"[dev]"
+cd ~/PanYiWei/IsaacLab_2x && CUDA_VISIBLE_DEVICES=0 .venv/bin/python ~/PanYiWei/Ducklab/scripts/export_onnx.py --task Microduck-Snowboard-Slope-v0 --checkpoint logs/rsl_rl/microduck_snowboard_slope/<run>/model_<iter>.pt --output ~/PanYiWei/Ducklab/policy.onnx
 ```
-
-## 3. Asset Conversion (MJCF → USD + Closed-Loop Snowboard)
-
-> In Isaac Lab 3.1.0, `mujoco_usd_converter` writes a `.usda` inside a generated subfolder (e.g. `robot_groundcontact_2/robot_groundcontact.usda`). Pass the exact printed output path into `build_snowboard_usd.py`.
-
-```bash
-cd ~/PanYiWei/IsaacLab
-
-# 1. Convert MJCF -> USD (no AppLauncher / Kit needed)
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/convert_mjcf.py \
-    --input ~/PanYiWei/Ducklab/assets/microduck/robot_groundcontact.xml \
-    --output ~/PanYiWei/Ducklab/assets/microduck/microduck.usd
-
-# 2. Assemble parametric snowboard + compliant loop-closing D6 constraint
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/build_snowboard_usd.py \
-    --input ~/PanYiWei/Ducklab/assets/microduck/robot_groundcontact_2/robot_groundcontact.usda \
-    --output ~/PanYiWei/Ducklab/assets/microduck/microduck_snowboard.usd
-
-# 3. Headless smoke test (checks 15 joints, mass, settling stability)
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/check_robot.py \
-    --usd ~/PanYiWei/Ducklab/assets/microduck/microduck_snowboard.usd \
-    --steps 200 --headless
-```
-
-## 4. Training, Replay & ONNX Export
-
-```bash
-cd ~/PanYiWei/IsaacLab
-
-# Baseline walking (Newton MJWarp backend by default, 50 Hz)
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py \
-    --task Microduck-Velocity-Flat-v0 --num_envs 2048 --physics newton_mjwarp --headless
-
-# Snowboard straight-glide on graded slopes
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py \
-    --task Microduck-Snowboard-Slope-v0 --num_envs 2048 --physics newton_mjwarp --headless
-
-# Switch to OvPhysX or IsaacSim PhysX without changing code:
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/train.py \
-    --task Microduck-Snowboard-Slope-v0 --num_envs 2048 --physics ovphysx --headless
-
-# Replay
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/play.py \
-    --task Microduck-Snowboard-Slope-v0 --num_envs 16 --physics newton_mjwarp \
-    --checkpoint logs/rsl_rl/microduck_snowboard_slope/<run>/model_<iter>.pt
-
-# Export ONNX (bakes observation normalizer + layout=mouth-v1 metadata)
-.venv/bin/python ~/PanYiWei/Ducklab/scripts/export_onnx.py \
-    --task Microduck-Snowboard-Slope-v0 \
-    --checkpoint logs/rsl_rl/microduck_snowboard_slope/<run>/model_<iter>.pt \
-    --output ~/PanYiWei/Ducklab/policy.onnx
-```
-
-## Tuning the Snowboard
-
-- Board geometry, mass, D6 loop compliance, low isotropic friction: `source/microduck_isaaclab/microduck_isaaclab/assets/snowboard_cfg.py`
-- Anisotropic forward drag & lateral edge-carving gain: `source/microduck_isaaclab/microduck_isaaclab/physics/snowboard_forces.py`

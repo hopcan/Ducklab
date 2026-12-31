@@ -12,13 +12,13 @@ from microduck_isaaclab.physics import (
 
 def _identity_quat(n: int) -> torch.Tensor:
     q = torch.zeros((n, 4))
-    q[:, 3] = 1.0  # Isaac Lab 3.1 / Warp (x, y, z, w)
+    q[:, 0] = 1.0  # Isaac Lab 2.1.0 / Isaac Sim 4.5 (w, x, y, z)
     return q
 
 
 def _roll_quat(angle_rad: float) -> torch.Tensor:
     half = 0.5 * angle_rad
-    return torch.tensor([[math.sin(half), 0.0, 0.0, math.cos(half)]])
+    return torch.tensor([[math.cos(half), math.sin(half), 0.0, 0.0]])
 
 
 def test_forward_drag_much_smaller_than_lateral_drag():

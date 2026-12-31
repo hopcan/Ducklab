@@ -1,7 +1,14 @@
-"""Closed-loop ``Microduck-Snowboard-Slope-v0`` environment config (65D mouth-v1, 50 Hz)."""
+"""Closed-loop ``Microduck-Snowboard-Slope-v0`` environment config (Isaac Lab 2.1.0 / Isaac Sim 4.5).
+
+Includes:
+- Snow-white PBR visual material on the 3-18 deg curriculum downhill slope + sky DomeLight.
+- Balanced crouch pose + slope-aligned zero-velocity spawn.
+- PhysX solver settings tuned for closed-loop snowboard constraints.
+"""
 
 from __future__ import annotations
 
+from isaaclab.assets import AssetBaseCfg
 from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
@@ -19,7 +26,6 @@ from microduck_isaaclab.assets import make_microduck_snowboard_articulation_cfg
 from microduck_isaaclab.layout import JOINT_NAMES
 from microduck_isaaclab.physics import SnowboardForceCfg
 from microduck_isaaclab.tasks import mdp as microduck_mdp
-from microduck_isaaclab.tasks.physics_preset import make_physics_preset_cfg
 from microduck_isaaclab.tasks.snowboard.slope_terrain import (
     RAMP_DEG_MAX,
     RAMP_DEG_MIN,
@@ -49,11 +55,20 @@ class SnowboardSceneCfg(InteractiveSceneCfg):
                 ),
             },
         ),
+        visual_material=sim_utils.PreviewSurfaceCfg(
+            diffuse_color=(0.92, 0.96, 1.0),  # Crisp snow-white with subtle icy-blue tint
+            roughness=0.55,
+            metallic=0.0,
+        ),
         physics_material=sim_utils.RigidBodyMaterialCfg(
             static_friction=0.04,
             dynamic_friction=0.03,
             restitution=0.0,
         ),
+    )
+    sky_light = AssetBaseCfg(
+        prim_path="/World/skyLight",
+        spawn=sim_utils.DomeLightCfg(intensity=1600.0, color=(0.88, 0.94, 1.0)),
     )
     robot = make_microduck_snowboard_articulation_cfg()
 
@@ -72,7 +87,6 @@ class SnowboardActionsCfg:
 class SnowboardObservationsCfg:
     @configclass
     class PolicyCfg(ObsGroup):
-        # Canonical mouth-v1 65-D actor observation (commands zero-padded for pure glide balance)
         base_ang_vel = ObsTerm(func=base_mdp.base_ang_vel)
         projected_gravity = ObsTerm(func=base_mdp.projected_gravity)
         joint_pos = ObsTerm(func=microduck_mdp.joint_pos_rel_home, params={"use_snowboard_crouch": True})
@@ -159,12 +173,14 @@ class MicroduckSnowboardEnvCfg(ManagerBasedRLEnvCfg):
     events: SnowboardEventsCfg = SnowboardEventsCfg()
 
     def __post_init__(self):
-        # 200 Hz physics / decimation 4 -> 50 Hz control frequency
+        # 200 Hz PhysX / decimation 4 -> 50 Hz control frequency
         self.sim.dt = 0.005
         self.decimation = 4
         self.episode_length_s = 15.0
         self.sim.render_interval = self.decimation
-        self.sim.use_newton_actuators = False
-        preset = make_physics_preset_cfg(default_backend="newton_mjwarp")
-        if preset is not None:
-            self.sim.physics = preset
+        # PhysX tuning for stable closed-loop snowboard sliding
+        self.sim.physx.bounce_threshold_velocity = 0.2
+        self.sim.physx.gpu_max_rigid_patch_count = 10 * 2**15
+        # Camera framing for WebRTC livestream & --video mp4 demos
+        self.viewer.eye = (1.5, 1.8, 0.9)
+        self.viewer.lookat = (2.5, 0.0, -0.2)

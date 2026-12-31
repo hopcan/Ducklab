@@ -185,15 +185,15 @@ def reset_on_slope_pose(
 
     # Pitch robot by +theta around Y so the snowboard sits flush on the +x downhill ramp,
     # composed with a small yaw perturbation around Z: q = q_z(yaw) * q_y(theta)
-    # Isaac Lab 3.1 / Newton uses (x, y, z, w) scalar-last quaternion order!
+    # Isaac Lab 2.1.0 / Isaac Sim 4.5 uses (w, x, y, z) scalar-first quaternion order!
     yaw = torch.empty(n, device=env.device).uniform_(yaw_range[0], yaw_range[1])
     cy, sy = torch.cos(0.5 * yaw), torch.sin(0.5 * yaw)
     cp, sp = torch.cos(0.5 * theta), torch.sin(0.5 * theta)
-    # Quaternion (x, y, z, w) = (-sy*sp, cy*sp, sy*cp, cy*cp)
-    root_state[:, 3] = -sy * sp
-    root_state[:, 4] = cy * sp
-    root_state[:, 5] = sy * cp
-    root_state[:, 6] = cy * cp
+    # Quaternion (w, x, y, z) = (cy*cp, -sy*sp, cy*sp, sy*cp)
+    root_state[:, 3] = cy * cp
+    root_state[:, 4] = -sy * sp
+    root_state[:, 5] = cy * sp
+    root_state[:, 6] = sy * cp
 
     # Zero initial linear & angular velocity: gravity starts the glide smoothly
     root_state[:, 7:13] = 0.0

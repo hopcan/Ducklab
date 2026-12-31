@@ -1,61 +1,48 @@
-"""Export a trained RSL-RL policy to ONNX with baked observation normalizer and ``mouth-v1`` metadata.
-
-Output graph contract:
-    input:  "obs"     float32 [1, 65]
-    output: "actions" float32 [1, 15]
-    metadata: layout="mouth-v1", mouth="robot"
-"""
+"""Export a trained RSL-RL policy to ONNX with baked observation normalizer and ``mouth-v1`` metadata."""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
+from isaaclab.app import AppLauncher
+
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Export Microduck policy to ONNX (Isaac Lab 3.1.0).")
+    parser = argparse.ArgumentParser(description="Export Microduck policy to ONNX (Isaac Lab 2.1.0).")
     parser.add_argument("--task", type=str, required=True, help="Gym task id.")
     parser.add_argument("--checkpoint", type=str, required=True, help="Path to RSL-RL .pt checkpoint.")
     parser.add_argument("--output", type=str, default="policy.onnx", help="Output ONNX file path.")
-    parser.add_argument(
-        "--physics",
-        type=str,
-        default="newton_mjwarp",
-        choices=("newton_mjwarp", "ovphysx", "isaacsim_physx"),
-        help="Isaac Lab 3.1.0 physics backend.",
-    )
+    AppLauncher.add_app_launcher_args(parser)
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-
-    import gymnasium as gym
-    import torch
-    import torch.nn as nn
-    from isaaclab.app.sim_launcher import launch_simulation
-    from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
-    from isaaclab_tasks.utils import load_cfg_from_registry
-    from rsl_rl.runners import OnPolicyRunner
-
-    import microduck_isaaclab.tasks  # noqa: F401
-    from microduck_isaaclab.layout import (
-        ACTION_LEN,
-        DEFAULT_MOUTH_OWNER,
-        LAYOUT_NAME,
-        MOUTH_OWNER_KEY,
-        OBS_LEN,
-    )
-    from microduck_isaaclab.tasks.physics_preset import make_physics_cfg
-
     args.headless = True
-    env_cfg = load_cfg_from_registry(args.task, "env_cfg_entry_point")
-    agent_cfg = load_cfg_from_registry(args.task, "rsl_rl_cfg_entry_point")
-    env_cfg.scene.num_envs = 1
-    env_cfg.sim.physics = make_physics_cfg(args.physics)
-    env_cfg.sim.use_newton_actuators = False
+    app_launcher = AppLauncher(args)
+    simulation_app = app_launcher.app
 
-    with launch_simulation(env_cfg.sim, args):
+    try:
+        import gymnasium as gym
+        import torch
+        import torch.nn as nn
+        from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
+        from isaaclab_tasks.utils import load_cfg_from_registry
+        from rsl_rl.runners import OnPolicyRunner
+
+        import microduck_isaaclab.tasks  # noqa: F401
+        from microduck_isaaclab.layout import (
+            ACTION_LEN,
+            DEFAULT_MOUTH_OWNER,
+            LAYOUT_NAME,
+            MOUTH_OWNER_KEY,
+            OBS_LEN,
+        )
+
+        env_cfg = load_cfg_from_registry(args.task, "env_cfg_entry_point")
+        agent_cfg = load_cfg_from_registry(args.task, "rsl_rl_cfg_entry_point")
+        env_cfg.scene.num_envs = 1
 
         env = gym.make(args.task, cfg=env_cfg)
         env = RslRlVecEnvWrapper(env)
@@ -91,7 +78,6 @@ def main() -> None:
             do_constant_folding=True,
         )
 
-        # Attach mouth-v1 metadata if onnx is installed
         try:
             import onnx
 
@@ -112,6 +98,8 @@ def main() -> None:
 
         print(f"[export_onnx] Exported [1,{OBS_LEN}] -> [1,{ACTION_LEN}] ONNX to {output_path}")
         env.close()
+    finally:
+        simulation_app.close()
 
 
 if __name__ == "__main__":

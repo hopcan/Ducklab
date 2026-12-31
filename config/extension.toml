@@ -1,8 +1,8 @@
 [package]
 version = "0.2.0"
 category = "isaaclab"
-title = "Microduck Isaac Lab (3.1.0)"
-description = "Microduck bipedal walking and closed-loop snowboarding RL environments for Isaac Lab 3.1.0."
+title = "Microduck Isaac Lab (2.1.0 / Isaac Sim 4.5)"
+description = "Microduck bipedal walking and closed-loop snowboarding RL environments for Isaac Lab 2.1.0 + Isaac Sim 4.5."
 readme = "README.md"
 
 [dependencies]

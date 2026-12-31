@@ -1,7 +1,8 @@
-"""Baseline ``Microduck-Velocity-Flat-v0`` environment config (65D mouth-v1, 50 Hz)."""
+"""Baseline ``Microduck-Velocity-Flat-v0`` environment config (Isaac Lab 2.1.0 / Isaac Sim 4.5)."""
 
 from __future__ import annotations
 
+from isaaclab.assets import AssetBaseCfg
 from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
@@ -18,7 +19,6 @@ import isaaclab.sim as sim_utils
 from microduck_isaaclab.assets import make_microduck_articulation_cfg
 from microduck_isaaclab.layout import JOINT_NAMES
 from microduck_isaaclab.tasks import mdp as microduck_mdp
-from microduck_isaaclab.tasks.physics_preset import make_physics_preset_cfg
 
 
 @configclass
@@ -31,6 +31,10 @@ class VelocitySceneCfg(InteractiveSceneCfg):
             dynamic_friction=0.9,
             restitution=0.0,
         ),
+    )
+    sky_light = AssetBaseCfg(
+        prim_path="/World/skyLight",
+        spawn=sim_utils.DomeLightCfg(intensity=1500.0, color=(0.9, 0.94, 1.0)),
     )
     robot = make_microduck_articulation_cfg()
 
@@ -65,7 +69,6 @@ class VelocityActionsCfg:
 class VelocityObservationsCfg:
     @configclass
     class PolicyCfg(ObsGroup):
-        # Canonical mouth-v1 65-D actor observation order
         base_ang_vel = ObsTerm(func=base_mdp.base_ang_vel)
         projected_gravity = ObsTerm(func=base_mdp.projected_gravity)
         joint_pos = ObsTerm(func=microduck_mdp.joint_pos_rel_home, params={"use_snowboard_crouch": False})
@@ -137,12 +140,10 @@ class MicroduckVelocityEnvCfg(ManagerBasedRLEnvCfg):
     events: VelocityEventsCfg = VelocityEventsCfg()
 
     def __post_init__(self):
-        # 200 Hz physics / decimation 4 -> 50 Hz control frequency
+        # 200 Hz PhysX / decimation 4 -> 50 Hz control frequency
         self.sim.dt = 0.005
         self.decimation = 4
         self.episode_length_s = 20.0
         self.sim.render_interval = self.decimation
-        self.sim.use_newton_actuators = False
-        preset = make_physics_preset_cfg(default_backend="newton_mjwarp")
-        if preset is not None:
-            self.sim.physics = preset
+        self.viewer.eye = (0.8, 0.8, 0.5)
+        self.viewer.lookat = (0.0, 0.0, 0.15)
