@@ -84,7 +84,8 @@ def main() -> None:
         runner.load(args.checkpoint)
         policy = runner.get_inference_policy(device=env.unwrapped.device)
 
-        obs, _ = env.get_observations()
+        res = env.get_observations()
+        obs = res[0] if isinstance(res, tuple) else res
         step = 0
         max_steps = args.video_length if (args.video and args.max_steps is None) else args.max_steps
         while True:
