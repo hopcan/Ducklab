@@ -113,15 +113,16 @@ HOME_JOINT_POS: dict[str, float] = {
     "right_ankle": -0.4530,
 }
 
-# Lower crouch pose better suited for snowboarding stability
+# Balanced lower-CoM crouch pose for snowboarding:
+# hip_pitch + knee + ankle == 0.0 so both foot soles stay strictly level with the board.
 SNOWBOARD_HOME_JOINT_POS: dict[str, float] = {
     **HOME_JOINT_POS,
     "left_hip_pitch": -0.58,
-    "left_knee": -0.32,
-    "left_ankle": 0.26,
+    "left_knee": -0.18,
+    "left_ankle": 0.76,
     "right_hip_pitch": 0.58,
-    "right_knee": 0.32,
-    "right_ankle": -0.26,
+    "right_knee": 0.18,
+    "right_ankle": -0.76,
 }
 
 # Joint position limits [rad] from robot_groundcontact.xml

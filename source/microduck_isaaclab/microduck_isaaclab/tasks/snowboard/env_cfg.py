@@ -11,7 +11,6 @@ from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.terrains import TerrainGeneratorCfg, TerrainImporterCfg
-from isaaclab.terrains.height_field import HfPyramidSlopedTerrainCfg
 from isaaclab.utils import configclass
 import isaaclab.envs.mdp as base_mdp
 import isaaclab.sim as sim_utils
@@ -21,6 +20,11 @@ from microduck_isaaclab.layout import JOINT_NAMES
 from microduck_isaaclab.physics import SnowboardForceCfg
 from microduck_isaaclab.tasks import mdp as microduck_mdp
 from microduck_isaaclab.tasks.physics_preset import make_physics_preset_cfg
+from microduck_isaaclab.tasks.snowboard.slope_terrain import (
+    RAMP_DEG_MAX,
+    RAMP_DEG_MIN,
+    make_downhill_slope_terrain_cfg,
+)
 
 
 @configclass
@@ -29,17 +33,19 @@ class SnowboardSceneCfg(InteractiveSceneCfg):
         prim_path="/World/ground",
         terrain_type="generator",
         terrain_generator=TerrainGeneratorCfg(
-            size=(12.0, 6.0),
+            size=(15.0, 4.0),
             border_width=2.0,
-            num_rows=6,
+            num_rows=6,  # Curriculum from 3 deg (row 0) up to 18 deg (row 5)
             num_cols=3,
             curriculum=True,
             sub_terrains={
-                "slope": HfPyramidSlopedTerrainCfg(
+                "downhill_slope": make_downhill_slope_terrain_cfg(
                     proportion=1.0,
-                    slope_range=(0.08, 0.32),  # ~4.5 deg to ~18 deg
-                    platform_width=1.5,
-                    border_width=0.25,
+                    deg_min=RAMP_DEG_MIN,
+                    deg_max=RAMP_DEG_MAX,
+                    ramp_length=10.0,
+                    runout_length=4.0,
+                    spawn_offset_x=1.0,
                 ),
             },
         ),
@@ -87,17 +93,14 @@ class SnowboardObservationsCfg:
 @configclass
 class SnowboardEventsCfg:
     reset_base = EventTerm(
-        func=base_mdp.reset_root_state_uniform,
+        func=microduck_mdp.reset_on_slope_pose,
         mode="reset",
         params={
-            "pose_range": {"x": (-0.1, 0.1), "y": (-0.1, 0.1), "yaw": (-0.08, 0.08)},
-            "velocity_range": {},
+            "deg_min": RAMP_DEG_MIN,
+            "deg_max": RAMP_DEG_MAX,
+            "yaw_range": (-0.06, 0.06),
+            "xy_jitter": 0.05,
         },
-    )
-    reset_entry_velocity = EventTerm(
-        func=microduck_mdp.reset_downhill_entry_velocity,
-        mode="reset",
-        params={"vel_x_range": (0.25, 0.45)},
     )
     reset_joints = EventTerm(
         func=base_mdp.reset_joints_by_scale,
@@ -108,25 +111,31 @@ class SnowboardEventsCfg:
         func=microduck_mdp.apply_snowboard_anisotropic_forces,
         mode="interval",
         interval_range_s=(0.005, 0.005),
-        params={"board_body_name": "snowboard", "force_cfg": SnowboardForceCfg()},
+        params={
+            "board_body_name": "snowboard",
+            "force_cfg": SnowboardForceCfg(),
+            "deg_min": RAMP_DEG_MIN,
+            "deg_max": RAMP_DEG_MAX,
+        },
     )
 
 
 @configclass
 class SnowboardRewardsCfg:
+    alive = RewTerm(func=microduck_mdp.alive_reward, weight=1.0)
     upright = RewTerm(func=microduck_mdp.upright_reward, weight=2.0)
     forward_glide = RewTerm(
         func=microduck_mdp.snowboard_forward_glide_reward,
         weight=1.5,
-        params={"target_speed_min": 0.25, "target_speed_max": 1.8},
+        params={"target_speed_min": 0.2, "target_speed_max": 2.0},
     )
-    heading_align = RewTerm(func=microduck_mdp.snowboard_heading_alignment_reward, weight=0.8)
-    crouch_height = RewTerm(
-        func=microduck_mdp.height_band_reward,
-        weight=0.5,
-        params={"target_height": 0.125, "std": 0.035},
-    )
+    heading_align = RewTerm(func=microduck_mdp.snowboard_heading_alignment_reward, weight=1.0)
     lateral_slip = RewTerm(func=microduck_mdp.snowboard_lateral_slip_penalty, weight=-0.5)
+    joint_deviation = RewTerm(
+        func=microduck_mdp.joint_deviation_l2,
+        weight=-0.1,
+        params={"use_snowboard_crouch": True},
+    )
     action_rate = RewTerm(func=microduck_mdp.action_rate_l2, weight=-0.02)
     termination_penalty = RewTerm(func=base_mdp.is_terminated, weight=-5.0)
 
@@ -136,7 +145,7 @@ class SnowboardTerminationsCfg:
     time_out = DoneTerm(func=base_mdp.time_out, time_out=True)
     bad_orientation = DoneTerm(
         func=base_mdp.bad_orientation,
-        params={"limit_angle": 1.05, "asset_cfg": SceneEntityCfg("robot")},
+        params={"limit_angle": 1.25, "asset_cfg": SceneEntityCfg("robot")},
     )
 
 

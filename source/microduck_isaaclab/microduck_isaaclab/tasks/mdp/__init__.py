@@ -84,9 +84,36 @@ def height_band_reward(
     return torch.exp(-torch.square((z - target_height) / std))
 
 
+def alive_reward(env) -> torch.Tensor:
+    """Constant survival bonus per step (zero on terminated envs)."""
+    if hasattr(env, "termination_manager"):
+        return (~env.termination_manager.terminated).float()
+    return torch.ones(env.num_envs, device=env.device, dtype=torch.float32)
+
+
+def joint_deviation_l2(env, asset_name: str = "robot", use_snowboard_crouch: bool = True) -> torch.Tensor:
+    """L2 penalty on joint deviation from the balanced crouch/stand pose."""
+    diff = joint_pos_rel_home(env, asset_name=asset_name, use_snowboard_crouch=use_snowboard_crouch)
+    return torch.sum(torch.square(diff), dim=-1)
+
+
 def action_rate_l2(env) -> torch.Tensor:
     """Penalize rapid action changes for smoother real-robot servo commands."""
     return torch.sum(torch.square(env.action_manager.action - env.action_manager.prev_action), dim=-1)
+
+
+def _env_slope_angles(env, env_ids: torch.Tensor, deg_min: float, deg_max: float) -> torch.Tensor:
+    """Estimate each environment's slope angle [rad] from its terrain curriculum level."""
+    terrain = getattr(env.scene, "terrain", None)
+    levels = getattr(terrain, "terrain_levels", None) if terrain is not None else None
+    if levels is not None and terrain.cfg.terrain_generator is not None:
+        num_rows = max(1, int(terrain.cfg.terrain_generator.num_rows))
+        denom = max(1, num_rows - 1)
+        diff = levels[env_ids].float() / float(denom)
+    else:
+        diff = torch.full((env_ids.numel(),), 0.5, device=env.device, dtype=torch.float32)
+    deg = deg_min + diff * (deg_max - deg_min)
+    return deg * (3.141592653589793 / 180.0)
 
 
 def apply_snowboard_anisotropic_forces(
@@ -95,6 +122,8 @@ def apply_snowboard_anisotropic_forces(
     asset_name: str = "robot",
     board_body_name: str = "snowboard",
     force_cfg: SnowboardForceCfg | None = None,
+    deg_min: float = 3.0,
+    deg_max: float = 18.0,
 ) -> None:
     """Inject anisotropic glide drag and edge carving forces onto the snowboard body."""
     asset = env.scene[asset_name]
@@ -107,30 +136,66 @@ def apply_snowboard_anisotropic_forces(
     ang_vel_w = asset.data.body_ang_vel_w[:, bid, :]
     quat_w = asset.data.body_quat_w[:, bid, :]
 
+    all_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.long)
+    theta = _env_slope_angles(env, all_ids, deg_min=deg_min, deg_max=deg_max)
+    # Ramp descends along +x -> outward surface normal tilts forward (+sin(theta), 0, cos(theta))
+    slope_normal_w = torch.stack([torch.sin(theta), torch.zeros_like(theta), torch.cos(theta)], dim=-1)
+
     force_w, torque_w, _ = compute_snowboard_edge_forces(
         lin_vel_w=lin_vel_w,
         ang_vel_w=ang_vel_w,
         board_quat_w=quat_w,
         cfg=force_cfg,
+        slope_normal_w=slope_normal_w,
     )
     forces = force_w.unsqueeze(1)
     torques = torque_w.unsqueeze(1)
     asset.set_external_force_and_torque(forces, torques, body_ids=[bid])
 
 
-def reset_downhill_entry_velocity(
+def reset_on_slope_pose(
     env,
     env_ids: torch.Tensor | slice | None,
-    vel_x_range: tuple[float, float] = (0.25, 0.45),
+    deg_min: float = 3.0,
+    deg_max: float = 18.0,
+    yaw_range: tuple[float, float] = (-0.06, 0.06),
+    xy_jitter: float = 0.05,
     asset_name: str = "robot",
 ) -> None:
-    """Give the robot a clean initial forward velocity aligned with the slope."""
+    """Spawn robots pitched parallel to their slope with zero initial velocity."""
     if env_ids is None or isinstance(env_ids, slice):
         env_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.long)
     if env_ids.numel() == 0:
         return
+
     asset = env.scene[asset_name]
     n = env_ids.numel()
-    vel = torch.zeros((n, 6), device=env.device, dtype=torch.float32)
-    vel[:, 0] = torch.empty(n, device=env.device).uniform_(vel_x_range[0], vel_x_range[1])
-    asset.write_root_velocity_to_sim(vel, env_ids=env_ids)
+    root_state = asset.data.default_root_state[env_ids].clone()
+
+    # Position at terrain origin + small jitter along the slope
+    origins = env.scene.env_origins[env_ids]
+    dx = torch.empty(n, device=env.device).uniform_(-xy_jitter, xy_jitter)
+    dy = torch.empty(n, device=env.device).uniform_(-xy_jitter, xy_jitter)
+    theta = _env_slope_angles(env, env_ids, deg_min=deg_min, deg_max=deg_max)
+    dz = -dx * torch.tan(theta)
+
+    root_state[:, 0] = origins[:, 0] + dx
+    root_state[:, 1] = origins[:, 1] + dy
+    root_state[:, 2] = origins[:, 2] + root_state[:, 2] + dz
+
+    # Pitch robot by +theta around Y so the snowboard sits flush on the +x downhill ramp,
+    # composed with a small yaw perturbation around Z: q = q_z(yaw) * q_y(theta)
+    yaw = torch.empty(n, device=env.device).uniform_(yaw_range[0], yaw_range[1])
+    cy, sy = torch.cos(0.5 * yaw), torch.sin(0.5 * yaw)
+    cp, sp = torch.cos(0.5 * theta), torch.sin(0.5 * theta)
+    # Quaternion (w, x, y, z) = (cy*cp, -sy*sp, cy*sp, sy*cp)
+    root_state[:, 3] = cy * cp
+    root_state[:, 4] = -sy * sp
+    root_state[:, 5] = cy * sp
+    root_state[:, 6] = sy * cp
+
+    # Zero initial linear & angular velocity: gravity starts the glide smoothly
+    root_state[:, 7:13] = 0.0
+
+    asset.write_root_pose_to_sim(root_state[:, :7], env_ids=env_ids)
+    asset.write_root_velocity_to_sim(root_state[:, 7:13], env_ids=env_ids)

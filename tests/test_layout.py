@@ -61,3 +61,21 @@ def test_metal_gear_joints_are_valid():
     assert len(METAL_GEAR_JOINTS) == 5
     for name in METAL_GEAR_JOINTS:
         assert name in JOINT_NAMES
+
+
+def test_snowboard_crouch_is_level_and_symmetric():
+    left_sum = (
+        SNOWBOARD_HOME_JOINT_POS["left_hip_pitch"]
+        + SNOWBOARD_HOME_JOINT_POS["left_knee"]
+        + SNOWBOARD_HOME_JOINT_POS["left_ankle"]
+    )
+    right_sum = (
+        SNOWBOARD_HOME_JOINT_POS["right_hip_pitch"]
+        + SNOWBOARD_HOME_JOINT_POS["right_knee"]
+        + SNOWBOARD_HOME_JOINT_POS["right_ankle"]
+    )
+    assert abs(left_sum) < 0.02
+    assert abs(right_sum) < 0.02
+    assert abs(SNOWBOARD_HOME_JOINT_POS["left_hip_pitch"] + SNOWBOARD_HOME_JOINT_POS["right_hip_pitch"]) < 1e-6
+    assert abs(SNOWBOARD_HOME_JOINT_POS["left_knee"] + SNOWBOARD_HOME_JOINT_POS["right_knee"]) < 1e-6
+    assert abs(SNOWBOARD_HOME_JOINT_POS["left_ankle"] + SNOWBOARD_HOME_JOINT_POS["right_ankle"]) < 1e-6
