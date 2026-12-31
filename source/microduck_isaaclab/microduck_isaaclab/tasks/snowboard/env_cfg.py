@@ -34,7 +34,7 @@ class SnowboardSceneCfg(InteractiveSceneCfg):
         prim_path="/World/ground",
         terrain_type="generator",
         terrain_generator=TerrainGeneratorCfg(
-            size=(15.0, 4.0),
+            size=(26.0, 4.0),
             border_width=2.0,
             num_rows=6,  # Multi-slope training: 5, 8, 11, 14, 17, 20 deg simultaneously
             num_cols=3,
@@ -44,7 +44,7 @@ class SnowboardSceneCfg(InteractiveSceneCfg):
                     proportion=1.0,
                     deg_min=RAMP_DEG_MIN,
                     deg_max=RAMP_DEG_MAX,
-                    ramp_length=10.0,
+                    ramp_length=20.0,
                     runout_length=4.0,
                     spawn_offset_x=1.0,
                 ),
@@ -145,15 +145,25 @@ class SnowboardEventsCfg:
 
 @configclass
 class SnowboardRewardsCfg:
-    alive = RewTerm(func=microduck_mdp.alive_reward, weight=1.0)
-    upright = RewTerm(func=microduck_mdp.upright_reward, weight=2.0)
     forward_glide = RewTerm(
         func=microduck_mdp.snowboard_forward_glide_reward,
-        weight=2.5,
+        weight=4.0,
         params={"target_speed_min": 0.4, "target_speed_max": 2.5},
     )
-    heading_align = RewTerm(func=microduck_mdp.snowboard_heading_alignment_reward, weight=1.5)
-    lateral_slip = RewTerm(func=microduck_mdp.snowboard_lateral_slip_penalty, weight=-1.0)
+    stance_height = RewTerm(
+        func=microduck_mdp.stance_height_above_board_reward,
+        weight=1.5,
+        params={"target_height": 0.120, "std": 0.025},
+    )
+    upright = RewTerm(func=microduck_mdp.upright_reward, weight=1.5)
+    heading_align = RewTerm(func=microduck_mdp.snowboard_heading_alignment_reward, weight=0.8)
+    alive = RewTerm(func=microduck_mdp.alive_reward, weight=0.2)
+    stall_penalty = RewTerm(
+        func=microduck_mdp.snowboard_stall_penalty,
+        weight=-1.0,
+        params={"min_speed": 0.30},
+    )
+    lateral_slip = RewTerm(func=microduck_mdp.snowboard_lateral_slip_penalty, weight=-0.8)
     joint_deviation = RewTerm(
         func=microduck_mdp.joint_deviation_l2,
         weight=-0.1,
@@ -168,7 +178,11 @@ class SnowboardTerminationsCfg:
     time_out = DoneTerm(func=base_mdp.time_out, time_out=True)
     bad_orientation = DoneTerm(
         func=base_mdp.bad_orientation,
-        params={"limit_angle": 1.25, "asset_cfg": SceneEntityCfg("robot")},
+        params={"limit_angle": 0.75, "asset_cfg": SceneEntityCfg("robot")},
+    )
+    collapsed_stance = DoneTerm(
+        func=microduck_mdp.collapsed_stance_termination,
+        params={"min_height": 0.085},
     )
     runaway_or_nan = DoneTerm(
         func=microduck_mdp.runaway_or_nonfinite_termination,

@@ -8,6 +8,7 @@ from microduck_isaaclab.layout import HOME_JOINT_POS, JOINT_NAMES, SNOWBOARD_HOM
 from microduck_isaaclab.physics.snowboard_forces import (
     SnowboardForceCfg,
     compute_snowboard_edge_forces,
+    quat_rotate,
 )
 
 
@@ -41,22 +42,74 @@ def upright_reward(env, asset_name: str = "robot") -> torch.Tensor:
     """Reward keeping the trunk upright (``projected_gravity_b[:, 2] -> -1``)."""
     asset = env.scene[asset_name]
     proj_g = asset.data.projected_gravity_b
-    return torch.exp(-4.0 * torch.sum(torch.square(proj_g[:, :2]), dim=-1))
+    return torch.exp(-8.0 * torch.sum(torch.square(proj_g[:, :2]), dim=-1))
+
+
+def height_above_board(
+    env,
+    asset_name: str = "robot",
+    board_body_name: str = "snowboard",
+) -> torch.Tensor:
+    """Slope-invariant height of ``trunk_base`` above the snowboard along board ``+z``."""
+    asset = env.scene[asset_name]
+    body_ids, _ = asset.find_bodies(board_body_name)
+    if len(body_ids) == 0:
+        return torch.full((env.num_envs,), 0.12, device=env.device, dtype=torch.float32)
+    bid = body_ids[0]
+    rel = asset.data.root_pos_w - asset.data.body_pos_w[:, bid, :]
+    z_local = torch.zeros_like(rel)
+    z_local[:, 2] = 1.0
+    board_up_w = quat_rotate(asset.data.body_quat_w[:, bid, :], z_local)
+    return torch.sum(rel * board_up_w, dim=-1)
+
+
+def stance_height_above_board_reward(
+    env,
+    target_height: float = 0.120,
+    std: float = 0.025,
+    asset_name: str = "robot",
+    board_body_name: str = "snowboard",
+) -> torch.Tensor:
+    """Reward holding an athletic standing/crouch height above the snowboard (slope-invariant)."""
+    h = height_above_board(env, asset_name=asset_name, board_body_name=board_body_name)
+    return torch.exp(-torch.square((h - target_height) / std))
+
+
+def collapsed_stance_termination(
+    env,
+    min_height: float = 0.085,
+    asset_name: str = "robot",
+    board_body_name: str = "snowboard",
+) -> torch.Tensor:
+    """Terminate immediately if the duck collapses or belly-flops onto the board/slope."""
+    h = height_above_board(env, asset_name=asset_name, board_body_name=board_body_name)
+    return h < min_height
 
 
 def snowboard_forward_glide_reward(
     env,
-    target_speed_min: float = 0.25,
-    target_speed_max: float = 1.8,
+    target_speed_min: float = 0.4,
+    target_speed_max: float = 2.5,
     asset_name: str = "robot",
 ) -> torch.Tensor:
-    """Reward smooth forward ``+x`` downhill gliding in a safe speed band."""
+    """Reward forward ``+x`` downhill gliding: strictly 0 when stopped (prevents park-and-stand)."""
     asset = env.scene[asset_name]
-    vx = asset.data.root_lin_vel_b[:, 0]
-    in_band = (vx >= target_speed_min) & (vx <= target_speed_max)
-    too_slow = torch.clamp(target_speed_min - vx, min=0.0)
-    too_fast = torch.clamp(vx - target_speed_max, min=0.0)
-    return torch.where(in_band, torch.ones_like(vx), torch.exp(-3.0 * (too_slow + too_fast)))
+    vx = asset.data.root_lin_vel_w[:, 0]
+    # Smoothly ramps 0 -> 1 over [0, target_speed_max], decays only above target_speed_max
+    ramp = torch.clamp(vx / max(0.5, target_speed_max * 0.7), min=0.0, max=1.0)
+    overspeed = torch.clamp(vx - target_speed_max, min=0.0)
+    return ramp * torch.exp(-1.5 * overspeed)
+
+
+def snowboard_stall_penalty(
+    env,
+    min_speed: float = 0.30,
+    asset_name: str = "robot",
+) -> torch.Tensor:
+    """Penalize parking/braking to a stop on the slope."""
+    asset = env.scene[asset_name]
+    vx = asset.data.root_lin_vel_w[:, 0]
+    return torch.clamp(min_speed - vx, min=0.0) / max(1e-3, min_speed)
 
 
 def snowboard_lateral_slip_penalty(env, asset_name: str = "robot") -> torch.Tensor:
