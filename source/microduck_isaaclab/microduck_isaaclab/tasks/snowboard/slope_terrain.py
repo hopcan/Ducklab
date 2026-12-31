@@ -14,8 +14,8 @@ import math
 
 import numpy as np
 
-RAMP_DEG_MIN: float = 3.0
-RAMP_DEG_MAX: float = 18.0
+RAMP_DEG_MIN: float = 5.0
+RAMP_DEG_MAX: float = 20.0
 
 
 def slope_angle_rad(

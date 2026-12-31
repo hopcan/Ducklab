@@ -36,7 +36,7 @@ class SnowboardSceneCfg(InteractiveSceneCfg):
         terrain_generator=TerrainGeneratorCfg(
             size=(15.0, 4.0),
             border_width=2.0,
-            num_rows=6,  # Curriculum from 3 deg (row 0) up to 18 deg (row 5)
+            num_rows=6,  # Multi-slope training: 5, 8, 11, 14, 17, 20 deg simultaneously
             num_cols=3,
             curriculum=True,
             sub_terrains={
@@ -55,7 +55,7 @@ class SnowboardSceneCfg(InteractiveSceneCfg):
             roughness=0.55,
             metallic=0.0,
         ),
-        max_init_terrain_level=0,  # Start curriculum on the gentlest 3 deg slope
+        max_init_terrain_level=None,  # Distribute envs across all slopes (5..20 deg) from iter 0
         physics_material=sim_utils.RigidBodyMaterialCfg(
             static_friction=0.04,
             dynamic_friction=0.03,
@@ -138,11 +138,11 @@ class SnowboardRewardsCfg:
     upright = RewTerm(func=microduck_mdp.upright_reward, weight=2.0)
     forward_glide = RewTerm(
         func=microduck_mdp.snowboard_forward_glide_reward,
-        weight=1.5,
-        params={"target_speed_min": 0.2, "target_speed_max": 2.0},
+        weight=2.5,
+        params={"target_speed_min": 0.4, "target_speed_max": 2.5},
     )
-    heading_align = RewTerm(func=microduck_mdp.snowboard_heading_alignment_reward, weight=1.0)
-    lateral_slip = RewTerm(func=microduck_mdp.snowboard_lateral_slip_penalty, weight=-0.5)
+    heading_align = RewTerm(func=microduck_mdp.snowboard_heading_alignment_reward, weight=1.5)
+    lateral_slip = RewTerm(func=microduck_mdp.snowboard_lateral_slip_penalty, weight=-1.0)
     joint_deviation = RewTerm(
         func=microduck_mdp.joint_deviation_l2,
         weight=-0.1,
