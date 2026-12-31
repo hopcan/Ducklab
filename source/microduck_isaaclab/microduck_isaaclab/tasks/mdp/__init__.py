@@ -26,20 +26,25 @@ def _joint_ids_by_order(asset, joint_names=JOINT_NAMES) -> list[int]:
     return [name_to_idx[n] for n in joint_names]
 
 
+def _safe(t: torch.Tensor, clip: float = 1e4) -> torch.Tensor:
+    """Replace NaN/Inf with 0 and clamp extreme spikes so one bad physics env never crashes PPO."""
+    return torch.clamp(torch.nan_to_num(t, nan=0.0, posinf=0.0, neginf=0.0), min=-clip, max=clip)
+
+
 def joint_pos_rel_home(env, asset_name: str = "robot", use_snowboard_crouch: bool = False) -> torch.Tensor:
     """15-D joint positions relative to ``mouth-v1`` HOME pose in canonical order."""
     asset = env.scene[asset_name]
     ids = _joint_ids_by_order(asset)
     table = SNOWBOARD_HOME_JOINT_POS if use_snowboard_crouch else HOME_JOINT_POS
     home = torch.tensor([table[n] for n in JOINT_NAMES], device=env.device, dtype=torch.float32)
-    return asset.data.joint_pos[:, ids] - home
+    return _safe(asset.data.joint_pos[:, ids] - home, clip=20.0)
 
 
 def joint_vel_ordered(env, asset_name: str = "robot") -> torch.Tensor:
     """15-D joint velocities in canonical ``mouth-v1`` order."""
     asset = env.scene[asset_name]
     ids = _joint_ids_by_order(asset)
-    return asset.data.joint_vel[:, ids]
+    return _safe(asset.data.joint_vel[:, ids], clip=100.0)
 
 
 def zero_cmd(env, dim: int) -> torch.Tensor:
@@ -50,8 +55,8 @@ def zero_cmd(env, dim: int) -> torch.Tensor:
 def upright_reward(env, asset_name: str = "robot") -> torch.Tensor:
     """Reward keeping the trunk upright (``projected_gravity_b[:, 2] -> -1``)."""
     asset = env.scene[asset_name]
-    proj_g = asset.data.projected_gravity_b
-    return torch.exp(-8.0 * torch.sum(torch.square(proj_g[:, :2]), dim=-1))
+    proj_g = _safe(asset.data.projected_gravity_b, clip=10.0)
+    return _safe(torch.exp(-8.0 * torch.sum(torch.square(proj_g[:, :2]), dim=-1)))
 
 
 def height_above_board(
@@ -65,11 +70,11 @@ def height_above_board(
     if len(body_ids) == 0:
         return torch.full((env.num_envs,), 0.12, device=env.device, dtype=torch.float32)
     bid = body_ids[0]
-    rel = asset.data.root_pos_w - asset.data.body_pos_w[:, bid, :]
+    rel = _safe(asset.data.root_pos_w - asset.data.body_pos_w[:, bid, :], clip=10.0)
     z_local = torch.zeros_like(rel)
     z_local[:, 2] = 1.0
-    board_up_w = quat_rotate(asset.data.body_quat_w[:, bid, :], z_local)
-    return torch.sum(rel * board_up_w, dim=-1)
+    board_up_w = _safe(quat_rotate(asset.data.body_quat_w[:, bid, :], z_local), clip=2.0)
+    return _safe(torch.sum(rel * board_up_w, dim=-1), clip=10.0)
 
 
 def stance_height_above_board_reward(
@@ -81,7 +86,7 @@ def stance_height_above_board_reward(
 ) -> torch.Tensor:
     """Reward holding an athletic standing/crouch height above the snowboard (slope-invariant)."""
     h = height_above_board(env, asset_name=asset_name, board_body_name=board_body_name)
-    return torch.exp(-torch.square((h - target_height) / std))
+    return _safe(torch.exp(-torch.square((h - target_height) / std)))
 
 
 def collapsed_stance_termination(
@@ -156,10 +161,10 @@ def foot_binding_penalty(
     z_local[:, 2] = 1.0
     board_up = quat_rotate(board_quat, z_local)
 
-    h_left = torch.sum((asset.data.body_pos_w[:, lid, :] - board_pos) * board_up, dim=-1)
-    h_right = torch.sum((asset.data.body_pos_w[:, rid, :] - board_pos) * board_up, dim=-1)
+    h_left = torch.sum((_safe(asset.data.body_pos_w[:, lid, :] - board_pos, clip=5.0)) * board_up, dim=-1)
+    h_right = torch.sum((_safe(asset.data.body_pos_w[:, rid, :] - board_pos, clip=5.0)) * board_up, dim=-1)
     # Both ankles should stay at the exact same height above the board surface
-    return torch.square((h_right - h_left) * 20.0)
+    return _safe(torch.square((h_right - h_left) * 20.0), clip=25.0)
 
 
 def carve_speed_tracking_reward(
@@ -174,14 +179,14 @@ def carve_speed_tracking_reward(
     cmd = env.command_manager.get_command(command_name)
     v_cmd = cmd[:, 0]
 
-    v_board = _board_local_vel(env, asset_name=asset_name, board_body_name=board_body_name)
+    v_board = _safe(_board_local_vel(env, asset_name=asset_name, board_body_name=board_body_name), clip=20.0)
     vx_glide = torch.clamp(v_board[:, 0], min=0.0)
-    speed = torch.linalg.norm(asset.data.root_lin_vel_w[:, :2], dim=-1)
+    speed = torch.linalg.norm(_safe(asset.data.root_lin_vel_w[:, :2], clip=20.0), dim=-1)
 
     # Duck's face (+X_duck) projected onto downhill (+X_world): >0 when facing downhill for heel-side stop
     x_local = torch.zeros_like(asset.data.root_pos_w)
     x_local[:, 0] = 1.0
-    duck_face_w = quat_rotate(asset.data.root_quat_w, x_local)
+    duck_face_w = _safe(quat_rotate(asset.data.root_quat_w, x_local), clip=2.0)
     face_downhill_bonus = 0.25 * torch.clamp(duck_face_w[:, 0], min=0.0)
 
     is_stop = v_cmd <= 0.1
@@ -189,7 +194,7 @@ def carve_speed_tracking_reward(
     gauss = torch.exp(-0.8 * torch.square(vx_glide - v_cmd))
     progress = torch.clamp(vx_glide / torch.clamp(v_cmd, min=0.5), min=0.0, max=1.0)
     glide_rew = 0.6 * gauss + 0.4 * progress
-    return torch.where(is_stop, stop_rew, glide_rew)
+    return _safe(torch.where(is_stop, stop_rew, glide_rew))
 
 
 def carve_yaw_rate_tracking_reward(
@@ -203,15 +208,15 @@ def carve_yaw_rate_tracking_reward(
     cmd = env.command_manager.get_command(command_name)
     v_cmd = cmd[:, 0]
     yaw_cmd = cmd[:, 2]
-    yaw_vel = asset.data.root_ang_vel_b[:, 2]
-    v_board = _board_local_vel(env, asset_name=asset_name, board_body_name=board_body_name)
+    yaw_vel = _safe(asset.data.root_ang_vel_b[:, 2], clip=20.0)
+    v_board = _safe(_board_local_vel(env, asset_name=asset_name, board_body_name=board_body_name), clip=20.0)
     vx_glide = torch.clamp(v_board[:, 0], min=0.0)
 
     is_stop = v_cmd <= 0.1
     stop_rew = torch.exp(-3.0 * torch.square(yaw_vel))
     speed_gate = torch.clamp(vx_glide / 0.5, min=0.1, max=1.0)
     carve_rew = speed_gate * torch.exp(-2.0 * torch.square(yaw_vel - yaw_cmd))
-    return torch.where(is_stop, stop_rew, carve_rew)
+    return _safe(torch.where(is_stop, stop_rew, carve_rew))
 
 
 def carve_edge_alignment_reward(
@@ -246,7 +251,7 @@ def carve_edge_alignment_reward(
     # Target lean ~0.25 rad * yaw_cmd when carving; neutral when going straight/stopping
     target_edge = torch.clamp(0.25 * yaw_cmd, min=-0.35, max=0.35)
     is_carving = (v_cmd > 0.1) & (torch.abs(yaw_cmd) > 0.15)
-    return torch.where(is_carving, torch.exp(-6.0 * torch.square(edge_angle - target_edge)), torch.zeros_like(edge_angle))
+    return _safe(torch.where(is_carving, torch.exp(-6.0 * torch.square(edge_angle - target_edge)), torch.zeros_like(edge_angle)))
 
 
 def snowboard_lateral_slip_penalty(
@@ -255,8 +260,8 @@ def snowboard_lateral_slip_penalty(
     board_body_name: str = "snowboard",
 ) -> torch.Tensor:
     """Penalize uncontrolled sideways skidding perpendicular to the board's long axis."""
-    v_board = _board_local_vel(env, asset_name=asset_name, board_body_name=board_body_name)
-    return torch.square(v_board[:, 1])
+    v_board = _safe(_board_local_vel(env, asset_name=asset_name, board_body_name=board_body_name), clip=20.0)
+    return _safe(torch.square(v_board[:, 1]), clip=50.0)
 
 
 def snowboard_heading_alignment_reward(
@@ -268,14 +273,14 @@ def snowboard_heading_alignment_reward(
     asset = env.scene[asset_name]
     b_ids, _ = asset.find_bodies(board_body_name)
     if not b_ids:
-        return torch.exp(-2.5 * torch.square(asset.data.heading_w))
+        return _safe(torch.exp(-2.5 * torch.square(_safe(asset.data.heading_w, clip=10.0))))
     bid = b_ids[0]
     x_local = torch.zeros_like(asset.data.root_pos_w)
     x_local[:, 0] = 1.0
-    board_fwd_w = quat_rotate(asset.data.body_quat_w[:, bid, :], x_local)
+    board_fwd_w = _safe(quat_rotate(asset.data.body_quat_w[:, bid, :], x_local), clip=2.0)
     # Alignment with +X downhill (1.0 when board nose points straight downhill)
     align = torch.clamp(board_fwd_w[:, 0], min=0.0)
-    return torch.square(align)
+    return _safe(torch.square(align))
 
 
 def height_band_reward(
@@ -300,12 +305,12 @@ def alive_reward(env) -> torch.Tensor:
 def joint_deviation_l2(env, asset_name: str = "robot", use_snowboard_crouch: bool = True) -> torch.Tensor:
     """L2 penalty on joint deviation from the balanced crouch/stand pose."""
     diff = joint_pos_rel_home(env, asset_name=asset_name, use_snowboard_crouch=use_snowboard_crouch)
-    return torch.sum(torch.square(diff), dim=-1)
+    return _safe(torch.sum(torch.square(diff), dim=-1), clip=100.0)
 
 
 def action_rate_l2(env) -> torch.Tensor:
     """Penalize rapid action changes for smoother real-robot servo commands."""
-    return torch.sum(torch.square(env.action_manager.action - env.action_manager.prev_action), dim=-1)
+    return _safe(torch.sum(torch.square(env.action_manager.action - env.action_manager.prev_action), dim=-1), clip=100.0)
 
 
 def _env_slope_angles(env, env_ids: torch.Tensor, deg_min: float, deg_max: float) -> torch.Tensor:

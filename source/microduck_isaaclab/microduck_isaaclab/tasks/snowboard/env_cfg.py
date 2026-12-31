@@ -196,9 +196,9 @@ class MicroduckSnowboardEnvCfg(ManagerBasedRLEnvCfg):
     events: SnowboardEventsCfg = SnowboardEventsCfg()
 
     def __post_init__(self):
-        # 200 Hz physics / decimation 4 -> 50 Hz control frequency
-        self.sim.dt = 0.005
-        self.decimation = 4
+        # 400 Hz physics / decimation 8 -> 50 Hz control frequency (4x more stable for welded closed loop)
+        self.sim.dt = 0.0025
+        self.decimation = 8
         self.episode_length_s = 15.0
         self.sim.render_interval = self.decimation
         self.sim.use_newton_actuators = False
