@@ -86,7 +86,7 @@ def make_microduck_articulation_cfg(
 
 def make_microduck_snowboard_articulation_cfg(
     usd_path: str = MICRODUCK_SNOWBOARD_USD_PATH,
-    init_pos: tuple[float, float, float] = (0.0, 0.0, 0.145),
+    init_pos: tuple[float, float, float] = (0.0, 0.0, 0.16),
     use_metal_gears: bool = True,
     snowboard_cfg: SnowboardCfg | None = None,
 ):

@@ -115,7 +115,8 @@ class SnowboardEventsCfg:
     reset_joints = EventTerm(
         func=base_mdp.reset_joints_by_scale,
         mode="reset",
-        params={"position_range": (0.98, 1.02), "velocity_range": (0.0, 0.0)},
+        # Keep exact symmetric crouch at t=0 so left & right ankles do not fight the closed-loop board
+        params={"position_range": (1.0, 1.0), "velocity_range": (0.0, 0.0)},
     )
     apply_snow_forces = EventTerm(
         func=microduck_mdp.apply_snowboard_anisotropic_forces,

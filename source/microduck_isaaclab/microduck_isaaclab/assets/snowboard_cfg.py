@@ -31,11 +31,12 @@ class SnowboardCfg:
     # Extra offset from the bottom-center of both feet (top surface of board sits flush at feet min_z) [m]
     offset_xyz: tuple[float, float, float] = (0.01, 0.0, 0.0)
 
-    # Loop-closing D6 joint compliance (slightly soft keeps PhysX stable with closed loops)
-    d6_linear_stiffness: float = 2.0e4
-    d6_linear_damping: float = 5.0e2
-    d6_angular_stiffness: float = 5.0e2
-    d6_angular_damping: float = 2.0e1
+    # Loop-closing D6 joint compliance tuned for 29 g ankle + 120 g board at dt=0.005 s (200 Hz):
+    # critically damped (~57 rad/s) so the closed loop holds both feet firmly without exploding.
+    d6_linear_stiffness: float = 400.0
+    d6_linear_damping: float = 12.0
+    d6_angular_stiffness: float = 15.0
+    d6_angular_damping: float = 0.8
     d6_break_force: float = 1.0e6
     d6_break_torque: float = 1.0e6
 
