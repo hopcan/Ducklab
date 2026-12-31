@@ -36,8 +36,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Evaluate Microduck carving + edge-brake stop sequence.")
     parser.add_argument("--checkpoint", type=str, required=True, help="Path to RSL-RL .pt checkpoint.")
     parser.add_argument("--task", type=str, default="Microduck-Snowboard-Carve-v0", help="Gym task id.")
-    parser.add_argument("--slope_deg", type=float, default=12.0, help="Slope angle [deg] (default: 12.0).")
-    parser.add_argument("--ramp_length", type=float, default=45.0, help="Ramp length [m] (default: 45.0).")
+    parser.add_argument("--slope_deg", type=float, default=16.0, help="Slope angle [deg] (default: 16.0).")
+    parser.add_argument("--ramp_length", type=float, default=50.0, help="Ramp length [m] (default: 50.0).")
     parser.add_argument("--track_width", type=float, default=24.0, help="Track width [m] (default: 24.0).")
     parser.add_argument("--num_envs", type=int, default=1, help="Number of parallel evaluation envs.")
     parser.add_argument(

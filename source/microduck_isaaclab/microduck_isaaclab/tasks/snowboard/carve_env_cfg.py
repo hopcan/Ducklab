@@ -29,7 +29,7 @@ from microduck_isaaclab.tasks import mdp as microduck_mdp
 from microduck_isaaclab.tasks.physics_preset import make_physics_preset_cfg
 from microduck_isaaclab.tasks.snowboard.slope_terrain import make_downhill_slope_terrain_cfg
 
-CARVE_SLOPE_DEG: float = 12.0
+CARVE_SLOPE_DEG: float = 16.0
 
 
 @configclass
@@ -38,8 +38,8 @@ class SnowboardCarveSceneCfg(InteractiveSceneCfg):
         prim_path="/World/ground",
         terrain_type="generator",
         terrain_generator=TerrainGeneratorCfg(
-            # Wide 40 m x 20 m pure single convex slab -> 0.000 mm gap in MJWarp + plenty of carving room
-            size=(41.0, 20.0),
+            # Wide 50 m x 24 m pure single convex slab -> 0.000 mm gap in MJWarp + plenty of carving room
+            size=(51.0, 24.0),
             border_width=0.0,
             num_rows=1,
             num_cols=1,
@@ -49,7 +49,7 @@ class SnowboardCarveSceneCfg(InteractiveSceneCfg):
                     proportion=1.0,
                     deg_min=CARVE_SLOPE_DEG,
                     deg_max=CARVE_SLOPE_DEG,
-                    ramp_length=40.0,
+                    ramp_length=50.0,
                     runout_length=0.0,
                     spawn_offset_x=1.0,
                 ),
@@ -62,8 +62,8 @@ class SnowboardCarveSceneCfg(InteractiveSceneCfg):
         ),
         max_init_terrain_level=0,
         physics_material=sim_utils.RigidBodyMaterialCfg(
-            static_friction=0.04,
-            dynamic_friction=0.03,
+            static_friction=0.015,
+            dynamic_friction=0.01,
             restitution=0.0,
         ),
     )
@@ -129,8 +129,8 @@ class SnowboardCarveEventsCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names="snowboard"),
-            "static_friction_range": (0.02, 0.05),
-            "dynamic_friction_range": (0.02, 0.04),
+            "static_friction_range": (0.01, 0.025),
+            "dynamic_friction_range": (0.01, 0.02),
             "restitution_range": (0.0, 0.0),
             "num_buckets": 16,
         },
@@ -157,7 +157,9 @@ class SnowboardCarveEventsCfg:
         params={
             "board_body_name": "snowboard",
             "force_cfg": SnowboardForceCfg(
-                carving_yaw_gain=0.28,
+                forward_drag_lin=0.03,
+                forward_drag_quad=0.02,
+                carving_yaw_gain=0.45,
                 edge_angle_gain=5.0,
                 max_force_n=8.0,
                 max_torque_nm=0.45,
@@ -172,7 +174,7 @@ class SnowboardCarveEventsCfg:
 class SnowboardCarveRewardsCfg:
     track_speed = RewTerm(
         func=microduck_mdp.carve_speed_tracking_reward,
-        weight=3.5,
+        weight=5.0,
         params={"command_name": "snowboard_cmd"},
     )
     track_yaw_rate = RewTerm(
@@ -187,11 +189,11 @@ class SnowboardCarveRewardsCfg:
     )
     stance_height = RewTerm(
         func=microduck_mdp.stance_height_above_board_reward,
-        weight=1.5,
+        weight=1.0,
         params={"target_height": 0.120, "std": 0.025},
     )
-    upright = RewTerm(func=microduck_mdp.upright_reward, weight=1.5)
-    alive = RewTerm(func=microduck_mdp.alive_reward, weight=0.2)
+    upright = RewTerm(func=microduck_mdp.upright_reward, weight=1.0)
+    alive = RewTerm(func=microduck_mdp.alive_reward, weight=0.1)
     joint_deviation = RewTerm(
         func=microduck_mdp.joint_deviation_l2,
         weight=-0.08,

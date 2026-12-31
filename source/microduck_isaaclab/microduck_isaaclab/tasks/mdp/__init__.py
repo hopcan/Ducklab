@@ -129,7 +129,10 @@ def carve_speed_tracking_reward(
 
     is_stop = v_cmd <= 0.1
     stop_rew = torch.exp(-5.0 * torch.square(speed))
-    glide_rew = torch.exp(-2.0 * torch.square(vx_fwd - v_cmd)) * (vx_fwd > 0.05).float()
+    # Broad Gaussian + linear progress term gives strong acceleration gradient even from low speed
+    gauss = torch.exp(-0.8 * torch.square(vx_fwd - v_cmd))
+    progress = torch.clamp(vx_fwd / torch.clamp(v_cmd, min=0.5), min=0.0, max=1.0)
+    glide_rew = 0.6 * gauss + 0.4 * progress
     return torch.where(is_stop, stop_rew, glide_rew)
 
 
@@ -138,16 +141,18 @@ def carve_yaw_rate_tracking_reward(
     command_name: str = "snowboard_cmd",
     asset_name: str = "robot",
 ) -> torch.Tensor:
-    """Track commanded carving yaw rate ``yaw_rate_cmd`` (or stay straight/still when stopping)."""
+    """Track commanded carving yaw rate (gated by forward speed so twisting in place cannot farm it)."""
     asset = env.scene[asset_name]
     cmd = env.command_manager.get_command(command_name)
     v_cmd = cmd[:, 0]
     yaw_cmd = cmd[:, 2]
     yaw_vel = asset.data.root_ang_vel_b[:, 2]
+    vx_fwd = torch.clamp(asset.data.root_lin_vel_b[:, 0], min=0.0)
 
     is_stop = v_cmd <= 0.1
     stop_rew = torch.exp(-3.0 * torch.square(yaw_vel))
-    carve_rew = torch.exp(-2.5 * torch.square(yaw_vel - yaw_cmd))
+    speed_gate = torch.clamp(vx_fwd / 0.5, min=0.1, max=1.0)
+    carve_rew = speed_gate * torch.exp(-2.0 * torch.square(yaw_vel - yaw_cmd))
     return torch.where(is_stop, stop_rew, carve_rew)
 
 
