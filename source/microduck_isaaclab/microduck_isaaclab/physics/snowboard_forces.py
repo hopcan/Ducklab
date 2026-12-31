@@ -9,7 +9,7 @@ and injects:
    board's edge/roll angle relative to the slope normal.
 3. Optional per-env scaling for snow-condition domain randomization.
 
-Quaternion convention matches Isaac Lab: ``(w, x, y, z)``.
+Quaternion convention matches Isaac Lab 3.1.0 / Newton / Warp: ``(x, y, z, w)`` (scalar-last).
 """
 
 from __future__ import annotations
@@ -33,14 +33,14 @@ class SnowboardForceCfg:
 
 
 def quat_conjugate(q: torch.Tensor) -> torch.Tensor:
-    """Conjugate of unit quaternion ``(w, x, y, z)``."""
-    return torch.cat([q[..., :1], -q[..., 1:]], dim=-1)
+    """Conjugate of unit quaternion ``(x, y, z, w)``."""
+    return torch.cat([-q[..., :3], q[..., 3:4]], dim=-1)
 
 
 def quat_rotate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    """Rotate vector ``v`` by quaternion ``q`` (convention ``w, x, y, z``)."""
-    q_w = q[..., :1]
-    q_vec = q[..., 1:]
+    """Rotate vector ``v`` by quaternion ``q`` (convention ``x, y, z, w``)."""
+    q_vec = q[..., :3]
+    q_w = q[..., 3:4]
     a = v * (2.0 * q_w * q_w - 1.0)
     b = torch.cross(q_vec, v, dim=-1) * (2.0 * q_w)
     c = q_vec * (2.0 * torch.sum(q_vec * v, dim=-1, keepdim=True))
