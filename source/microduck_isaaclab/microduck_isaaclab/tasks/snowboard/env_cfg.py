@@ -55,6 +55,7 @@ class SnowboardSceneCfg(InteractiveSceneCfg):
             roughness=0.55,
             metallic=0.0,
         ),
+        max_init_terrain_level=0,  # Start curriculum on the gentlest 3 deg slope
         physics_material=sim_utils.RigidBodyMaterialCfg(
             static_friction=0.04,
             dynamic_friction=0.03,

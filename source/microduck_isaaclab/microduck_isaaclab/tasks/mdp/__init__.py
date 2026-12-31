@@ -160,14 +160,14 @@ def reset_on_slope_pose(
     deg_max: float = 18.0,
     yaw_range: tuple[float, float] = (-0.06, 0.06),
     xy_jitter: float = 0.05,
-    spawn_height_above_slope: float = 0.140,
+    spawn_height_above_slope: float = 0.165,
     asset_name: str = "robot",
 ) -> None:
     """Spawn robots pitched parallel to their slope with zero initial velocity.
 
     ``spawn_height_above_slope`` is the world-Z height of ``trunk_base`` above the ramp
-    surface: measured ``root_z - board_center_z = 0.1295 m`` + half board thickness
-    ``0.004 m`` = ``0.1335 m``, plus ``~6.5 mm`` clean clearance -> ``0.140 m``.
+    surface (~0.134 / cos(18 deg) = 0.141 m + ~2.4 cm clearance -> 0.165 m so the
+    0.28 m board never clips the steepest 18 deg slope at t=0).
     """
     if env_ids is None or isinstance(env_ids, slice):
         env_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.long)
