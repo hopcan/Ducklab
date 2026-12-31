@@ -2,9 +2,16 @@
 
 Run on the server AFTER ``scripts/convert_mjcf.py`` (no AppLauncher / Kit needed in Isaac Lab 3.1.0).
 
+Key details:
+- Attaches to the actual foot rigid bodies ``ankle_left`` and ``ankle_right`` (NOT the joint prims).
+- Uses ``UsdGeom.BBoxCache`` on both foot bodies so the board's top surface sits flush directly
+  underneath both soles with horizontal world alignment (``+x`` forward, ``+y`` left, ``+z`` up).
+- Properly sets both ``LocalPos`` and ``LocalRot`` on the tree ``FixedJoint`` and loop-closing D6 joint.
+- Flattens all relative payloads into a single self-contained USD file via ``stage.Export(...)``.
+
 Usage:
-    uv run python ~/PanYiWei/Ducklab/scripts/build_snowboard_usd.py \
-        --input ~/PanYiWei/Ducklab/assets/microduck/microduck.usd \
+    .venv/bin/python ~/PanYiWei/Ducklab/scripts/build_snowboard_usd.py \
+        --input ~/PanYiWei/Ducklab/assets/microduck/robot_groundcontact_2/robot_groundcontact.usda \
         --output ~/PanYiWei/Ducklab/assets/microduck/microduck_snowboard.usd
 """
 
@@ -16,17 +23,30 @@ from pathlib import Path
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Assemble snowboard + loop-closing D6 joint onto Microduck USD.")
-    parser.add_argument("--input", type=str, required=True, help="Input microduck.usd path.")
+    parser.add_argument("--input", type=str, required=True, help="Input robot_groundcontact.usda path.")
     parser.add_argument("--output", type=str, required=True, help="Output microduck_snowboard.usd path.")
     parser.add_argument("--headless", action="store_true", help="Accepted for CLI consistency (always headless).")
     return parser.parse_args()
 
 
-def _find_prim_by_name(stage, target_name: str):
+def _find_rigid_body_prim(stage, target_name: str):
+    from pxr import UsdPhysics
+
+    fallback = None
     for prim in stage.Traverse():
         if prim.GetName() == target_name:
-            return prim
-    return None
+            if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+                return prim
+            if fallback is None:
+                fallback = prim
+    return fallback
+
+
+def _gf_quatf(rot) -> "Gf.Quatf":
+    from pxr import Gf
+
+    q = rot.GetQuat()
+    return Gf.Quatf(float(q.GetReal()), Gf.Vec3f(*[float(v) for v in q.GetImaginary()]))
 
 
 def main() -> None:
@@ -50,24 +70,63 @@ def main() -> None:
     if stage is None:
         raise RuntimeError(f"Failed to open USD stage: {input_path}")
 
-    left_prim = _find_prim_by_name(stage, cfg.parent_body_name)
-    right_prim = _find_prim_by_name(stage, cfg.closed_loop_body_name)
+    left_prim = _find_rigid_body_prim(stage, cfg.parent_body_name)
+    right_prim = _find_rigid_body_prim(stage, cfg.closed_loop_body_name)
     if left_prim is None or right_prim is None:
         raise RuntimeError(
-            f"Could not locate both '{cfg.parent_body_name}' and '{cfg.closed_loop_body_name}' in {input_path}"
+            f"Could not locate both rigid bodies '{cfg.parent_body_name}' and '{cfg.closed_loop_body_name}' in {input_path}"
         )
 
-    # Compute board placement relative to left_ankle (centered between both ankles)
-    cache = UsdGeom.XformCache()
-    left_tf = cache.GetLocalToWorldTransform(left_prim)
-    right_tf = cache.GetLocalToWorldTransform(right_prim)
-    midpoint_w = 0.5 * (left_tf.ExtractTranslation() + right_tf.ExtractTranslation())
-    board_w = Gf.Vec3d(
-        midpoint_w[0] + cfg.offset_xyz[0],
-        midpoint_w[1] + cfg.offset_xyz[1],
-        midpoint_w[2] + cfg.offset_xyz[2],
+    # Compute world transforms and combined foot bounding box so the board sits flush under both soles
+    xform_cache = UsdGeom.XformCache()
+    bbox_cache = UsdGeom.BBoxCache(
+        Usd.TimeCode.Default(),
+        [UsdGeom.Tokens.default_, UsdGeom.Tokens.render, UsdGeom.Tokens.proxy, UsdGeom.Tokens.guide],
     )
-    board_local_in_left = left_tf.GetInverse().Transform(board_w)
+    left_tf = xform_cache.GetLocalToWorldTransform(left_prim)
+    right_tf = xform_cache.GetLocalToWorldTransform(right_prim)
+
+    left_box = bbox_cache.ComputeWorldBound(left_prim).ComputeAlignedBox()
+    right_box = bbox_cache.ComputeWorldBound(right_prim).ComputeAlignedBox()
+
+    if not left_box.IsEmpty() and not right_box.IsEmpty():
+        combined = Gf.Range3d(left_box)
+        combined.UnionWith(right_box)
+        center_xy = combined.GetMidpoint()
+        min_z = combined.GetMin()[2]
+        board_w = Gf.Vec3d(
+            center_xy[0] + cfg.offset_xyz[0],
+            center_xy[1] + cfg.offset_xyz[1],
+            min_z - 0.5 * cfg.thickness + cfg.offset_xyz[2],
+        )
+    else:
+        # Fallback if meshes have empty bounds: ~2.5 cm below midpoint of ankle pivots
+        midpoint_w = 0.5 * (left_tf.ExtractTranslation() + right_tf.ExtractTranslation())
+        board_w = Gf.Vec3d(
+            midpoint_w[0] + cfg.offset_xyz[0],
+            midpoint_w[1] + cfg.offset_xyz[1],
+            midpoint_w[2] - 0.025 - 0.5 * cfg.thickness + cfg.offset_xyz[2],
+        )
+
+    # Desired board world transform: horizontal (+x forward, +y left, +z up) at board_w
+    board_world_tf = Gf.Matrix4d(1.0)
+    board_world_tf.SetTranslateOnly(board_w)
+
+    # Express board in ankle_left local frame (both translation and rotation!)
+    board_in_left_tf = board_world_tf * left_tf.GetInverse()
+    board_pos_in_left = board_in_left_tf.ExtractTranslation()
+    board_rot_in_left = board_in_left_tf.ExtractRotation()
+
+    # Express ankle_right in board local frame for loop-closing D6 joint
+    right_in_board_tf = right_tf * board_world_tf.GetInverse()
+    right_pos_in_board = right_in_board_tf.ExtractTranslation()
+    right_rot_in_board = right_in_board_tf.ExtractRotation()
+
+    print(f"[build_snowboard_usd] Attached parent={left_prim.GetPath()}, loop={right_prim.GetPath()}")
+    print(
+        f"[build_snowboard_usd] Board world center = ({board_w[0]:.4f}, {board_w[1]:.4f}, {board_w[2]:.4f}) m, "
+        f"size = ({cfg.length:.3f} x {cfg.width:.3f} x {cfg.thickness:.3f}) m"
+    )
 
     # Create low-friction physics material for snowboard base
     mat_path = "/World/SnowboardMaterial" if stage.GetPrimAtPath("/World") else "/SnowboardMaterial"
@@ -77,10 +136,11 @@ def main() -> None:
     phys_mat.CreateDynamicFrictionAttr(cfg.dynamic_friction)
     phys_mat.CreateRestitutionAttr(cfg.restitution)
 
-    # Create snowboard rigid body prim under left_ankle
+    # Create snowboard rigid body prim under ankle_left, oriented horizontally in world frame
     board_path = f"{left_prim.GetPath()}/{cfg.board_prim_name}"
     board_xform = UsdGeom.Xform.Define(stage, board_path)
-    board_xform.AddTranslateOp().Set(board_local_in_left)
+    board_xform.AddTranslateOp().Set(board_pos_in_left)
+    board_xform.AddOrientOp().Set(_gf_quatf(board_rot_in_left))
     UsdPhysics.RigidBodyAPI.Apply(board_xform.GetPrim())
     UsdPhysics.MassAPI.Apply(board_xform.GetPrim()).CreateMassAttr(cfg.mass)
 
@@ -88,26 +148,28 @@ def main() -> None:
     box = UsdGeom.Cube.Define(stage, f"{board_path}/board_geom")
     box.CreateSizeAttr(1.0)
     box.AddScaleOp().Set(Gf.Vec3f(cfg.length, cfg.width, cfg.thickness))
+    box.CreateDisplayColorAttr([Gf.Vec3f(0.15, 0.45, 0.85)])
     UsdPhysics.CollisionAPI.Apply(box.GetPrim())
     UsdShade.MaterialBindingAPI.Apply(box.GetPrim()).Bind(mat, UsdShade.Tokens.weakerThanDescendants, "physics")
 
-    # Rigidly attach snowboard to left_ankle (tree link)
+    # Rigidly attach snowboard to ankle_left (tree link) with exact pos + rot
     left_joint = UsdPhysics.FixedJoint.Define(stage, f"{left_prim.GetPath()}/left_ankle_to_snowboard")
     left_joint.CreateBody0Rel().SetTargets([left_prim.GetPath()])
     left_joint.CreateBody1Rel().SetTargets([board_xform.GetPrim().GetPath()])
-    left_joint.CreateLocalPos0Attr(Gf.Vec3f(*board_local_in_left))
+    left_joint.CreateLocalPos0Attr(Gf.Vec3f(*[float(v) for v in board_pos_in_left]))
+    left_joint.CreateLocalRot0Attr(_gf_quatf(board_rot_in_left))
     left_joint.CreateLocalPos1Attr(Gf.Vec3f(0.0, 0.0, 0.0))
+    left_joint.CreateLocalRot1Attr(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
 
-    # Loop-closing compliant D6 constraint between right_ankle and snowboard
-    board_world_tf = cache.GetLocalToWorldTransform(board_xform.GetPrim())
-    right_pos_in_board = board_world_tf.GetInverse().Transform(right_tf.ExtractTranslation())
-
+    # Loop-closing compliant D6 constraint between ankle_right and snowboard with exact pos + rot
     d6_path = f"{right_prim.GetPath()}/right_ankle_to_snowboard_loop"
     d6 = UsdPhysics.Joint.Define(stage, d6_path)
     d6.CreateBody0Rel().SetTargets([right_prim.GetPath()])
     d6.CreateBody1Rel().SetTargets([board_xform.GetPrim().GetPath()])
     d6.CreateLocalPos0Attr(Gf.Vec3f(0.0, 0.0, 0.0))
-    d6.CreateLocalPos1Attr(Gf.Vec3f(*right_pos_in_board))
+    d6.CreateLocalRot0Attr(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+    d6.CreateLocalPos1Attr(Gf.Vec3f(*[float(v) for v in right_pos_in_board]))
+    d6.CreateLocalRot1Attr(_gf_quatf(right_rot_in_board))
     d6.CreateExcludeFromArticulationAttr(True)
     d6.CreateBreakForceAttr(cfg.d6_break_force)
     d6.CreateBreakTorqueAttr(cfg.d6_break_torque)

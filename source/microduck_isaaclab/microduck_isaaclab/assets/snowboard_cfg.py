@@ -16,9 +16,9 @@ class SnowboardCfg:
     # Extra mass [kg]
     mass: float = 0.12
 
-    # Attachment frames in USD articulation
-    parent_body_name: str = "left_ankle"
-    closed_loop_body_name: str = "right_ankle"
+    # Attachment rigid-body prim names in USD articulation (from robot_groundcontact.xml)
+    parent_body_name: str = "ankle_left"
+    closed_loop_body_name: str = "ankle_right"
     board_prim_name: str = "snowboard"
 
     # Low isotropic contact friction on the base (anisotropic drag/edging is injected in PyTorch)
@@ -26,8 +26,8 @@ class SnowboardCfg:
     dynamic_friction: float = 0.03
     restitution: float = 0.0
 
-    # Offset from the midpoint of left/right foot soles to board center [m]
-    offset_xyz: tuple[float, float, float] = (0.01, 0.0, -0.004)
+    # Extra offset from the bottom-center of both feet (top surface of board sits flush at feet min_z) [m]
+    offset_xyz: tuple[float, float, float] = (0.01, 0.0, 0.0)
 
     # Loop-closing D6 joint compliance (slightly soft keeps PhysX stable with closed loops)
     d6_linear_stiffness: float = 2.0e4
