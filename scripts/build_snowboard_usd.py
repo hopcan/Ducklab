@@ -173,28 +173,19 @@ def main() -> None:
     left_joint.CreateLocalPos1Attr(Gf.Vec3f(0.0, 0.0, 0.0))
     left_joint.CreateLocalRot1Attr(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
 
-    # Loop-closing compliant D6 constraint between ankle_right and snowboard with exact pos + rot
-    d6_path = f"{right_prim.GetPath()}/right_ankle_to_snowboard_loop"
-    d6 = UsdPhysics.Joint.Define(stage, d6_path)
-    d6.CreateBody0Rel().SetTargets([right_prim.GetPath()])
-    d6.CreateBody1Rel().SetTargets([board_xform.GetPrim().GetPath()])
-    d6.CreateLocalPos0Attr(Gf.Vec3f(0.0, 0.0, 0.0))
-    d6.CreateLocalRot0Attr(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
-    d6.CreateLocalPos1Attr(Gf.Vec3f(*[float(v) for v in right_pos_in_board]))
-    d6.CreateLocalRot1Attr(_gf_quatf(right_rot_in_board))
-    d6.CreateExcludeFromArticulationAttr(True)
-    d6.CreateBreakForceAttr(cfg.d6_break_force)
-    d6.CreateBreakTorqueAttr(cfg.d6_break_torque)
-
-    for axis in ("transX", "transY", "transZ", "rotX", "rotY", "rotZ"):
-        drive = UsdPhysics.DriveAPI.Apply(d6.GetPrim(), axis)
-        drive.CreateTypeAttr("force")
-        if axis.startswith("trans"):
-            drive.CreateStiffnessAttr(cfg.d6_linear_stiffness)
-            drive.CreateDampingAttr(cfg.d6_linear_damping)
-        else:
-            drive.CreateStiffnessAttr(cfg.d6_angular_stiffness)
-            drive.CreateDampingAttr(cfg.d6_angular_damping)
+    # Loop-closing FixedJoint weld between ankle_right and snowboard (maps to MuJoCo <equality><weld>
+    # in MJWarp, unlike generic D6 DriveAPI joints which MJWarp silently ignores).
+    weld_path = f"{right_prim.GetPath()}/right_ankle_to_snowboard_loop"
+    weld = UsdPhysics.FixedJoint.Define(stage, weld_path)
+    weld.CreateBody0Rel().SetTargets([right_prim.GetPath()])
+    weld.CreateBody1Rel().SetTargets([board_xform.GetPrim().GetPath()])
+    weld.CreateLocalPos0Attr(Gf.Vec3f(0.0, 0.0, 0.0))
+    weld.CreateLocalRot0Attr(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+    weld.CreateLocalPos1Attr(Gf.Vec3f(*[float(v) for v in right_pos_in_board]))
+    weld.CreateLocalRot1Attr(_gf_quatf(right_rot_in_board))
+    weld.CreateExcludeFromArticulationAttr(True)
+    weld.CreateBreakForceAttr(cfg.d6_break_force)
+    weld.CreateBreakTorqueAttr(cfg.d6_break_torque)
 
     # Disable foot sole collisions so only the snowboard base contacts the ground
     for prim in stage.Traverse():

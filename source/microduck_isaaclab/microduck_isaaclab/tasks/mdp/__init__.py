@@ -121,25 +121,73 @@ def snowboard_stall_penalty(
     return torch.clamp(min_speed - vx, min=0.0) / max(1e-3, min_speed)
 
 
+def _board_local_vel(
+    env,
+    asset_name: str = "robot",
+    board_body_name: str = "snowboard",
+) -> torch.Tensor:
+    """Linear velocity of the snowboard expressed in the board's own frame (+X = long glide axis)."""
+    asset = env.scene[asset_name]
+    body_ids, _ = asset.find_bodies(board_body_name)
+    if len(body_ids) == 0:
+        return asset.data.root_lin_vel_b
+    bid = body_ids[0]
+    return quat_rotate_inverse(asset.data.body_quat_w[:, bid, :], asset.data.body_lin_vel_w[:, bid, :])
+
+
+def foot_binding_penalty(
+    env,
+    asset_name: str = "robot",
+    right_foot_body: str = "ankle_right",
+    left_foot_body: str = "ankle_left",
+    board_body_name: str = "snowboard",
+) -> torch.Tensor:
+    """Penalize right foot lifting off the snowboard relative to the welded left foot."""
+    asset = env.scene[asset_name]
+    r_ids, _ = asset.find_bodies(right_foot_body)
+    l_ids, _ = asset.find_bodies(left_foot_body)
+    b_ids, _ = asset.find_bodies(board_body_name)
+    if not r_ids or not l_ids or not b_ids:
+        return torch.zeros(env.num_envs, device=env.device, dtype=torch.float32)
+    rid, lid, bid = r_ids[0], l_ids[0], b_ids[0]
+    board_pos = asset.data.body_pos_w[:, bid, :]
+    board_quat = asset.data.body_quat_w[:, bid, :]
+    z_local = torch.zeros_like(board_pos)
+    z_local[:, 2] = 1.0
+    board_up = quat_rotate(board_quat, z_local)
+
+    h_left = torch.sum((asset.data.body_pos_w[:, lid, :] - board_pos) * board_up, dim=-1)
+    h_right = torch.sum((asset.data.body_pos_w[:, rid, :] - board_pos) * board_up, dim=-1)
+    # Both ankles should stay at the exact same height above the board surface
+    return torch.square((h_right - h_left) * 20.0)
+
+
 def carve_speed_tracking_reward(
     env,
     command_name: str = "snowboard_cmd",
     asset_name: str = "robot",
+    board_body_name: str = "snowboard",
 ) -> torch.Tensor:
-    """Track commanded glide speed ``v_cmd`` (>0.1) or edge-brake to full stop (``v_cmd <= 0.1``)."""
+    """Track commanded glide speed along the board's long +X axis (sideways Regular stance),
+    or edge-brake to a full stop with the duck's face turning downhill when ``v_cmd <= 0.1``."""
     asset = env.scene[asset_name]
     cmd = env.command_manager.get_command(command_name)
     v_cmd = cmd[:, 0]
 
-    vel_b = asset.data.root_lin_vel_b
+    v_board = _board_local_vel(env, asset_name=asset_name, board_body_name=board_body_name)
+    vx_glide = torch.clamp(v_board[:, 0], min=0.0)
     speed = torch.linalg.norm(asset.data.root_lin_vel_w[:, :2], dim=-1)
-    vx_fwd = torch.clamp(vel_b[:, 0], min=0.0)
+
+    # Duck's face (+X_duck) projected onto downhill (+X_world): >0 when facing downhill for heel-side stop
+    x_local = torch.zeros_like(asset.data.root_pos_w)
+    x_local[:, 0] = 1.0
+    duck_face_w = quat_rotate(asset.data.root_quat_w, x_local)
+    face_downhill_bonus = 0.25 * torch.clamp(duck_face_w[:, 0], min=0.0)
 
     is_stop = v_cmd <= 0.1
-    stop_rew = torch.exp(-5.0 * torch.square(speed))
-    # Broad Gaussian + linear progress term gives strong acceleration gradient even from low speed
-    gauss = torch.exp(-0.8 * torch.square(vx_fwd - v_cmd))
-    progress = torch.clamp(vx_fwd / torch.clamp(v_cmd, min=0.5), min=0.0, max=1.0)
+    stop_rew = torch.exp(-5.0 * torch.square(speed)) * (0.75 + face_downhill_bonus)
+    gauss = torch.exp(-0.8 * torch.square(vx_glide - v_cmd))
+    progress = torch.clamp(vx_glide / torch.clamp(v_cmd, min=0.5), min=0.0, max=1.0)
     glide_rew = 0.6 * gauss + 0.4 * progress
     return torch.where(is_stop, stop_rew, glide_rew)
 
@@ -148,18 +196,20 @@ def carve_yaw_rate_tracking_reward(
     env,
     command_name: str = "snowboard_cmd",
     asset_name: str = "robot",
+    board_body_name: str = "snowboard",
 ) -> torch.Tensor:
-    """Track commanded carving yaw rate (gated by forward speed so twisting in place cannot farm it)."""
+    """Track commanded carving yaw rate (gated by board glide speed)."""
     asset = env.scene[asset_name]
     cmd = env.command_manager.get_command(command_name)
     v_cmd = cmd[:, 0]
     yaw_cmd = cmd[:, 2]
     yaw_vel = asset.data.root_ang_vel_b[:, 2]
-    vx_fwd = torch.clamp(asset.data.root_lin_vel_b[:, 0], min=0.0)
+    v_board = _board_local_vel(env, asset_name=asset_name, board_body_name=board_body_name)
+    vx_glide = torch.clamp(v_board[:, 0], min=0.0)
 
     is_stop = v_cmd <= 0.1
     stop_rew = torch.exp(-3.0 * torch.square(yaw_vel))
-    speed_gate = torch.clamp(vx_fwd / 0.5, min=0.1, max=1.0)
+    speed_gate = torch.clamp(vx_glide / 0.5, min=0.1, max=1.0)
     carve_rew = speed_gate * torch.exp(-2.0 * torch.square(yaw_vel - yaw_cmd))
     return torch.where(is_stop, stop_rew, carve_rew)
 
@@ -199,17 +249,33 @@ def carve_edge_alignment_reward(
     return torch.where(is_carving, torch.exp(-6.0 * torch.square(edge_angle - target_edge)), torch.zeros_like(edge_angle))
 
 
-def snowboard_lateral_slip_penalty(env, asset_name: str = "robot") -> torch.Tensor:
-    """Penalize uncontrolled sideways skidding (``v_y`` in body frame)."""
-    asset = env.scene[asset_name]
-    return torch.square(asset.data.root_lin_vel_b[:, 1])
+def snowboard_lateral_slip_penalty(
+    env,
+    asset_name: str = "robot",
+    board_body_name: str = "snowboard",
+) -> torch.Tensor:
+    """Penalize uncontrolled sideways skidding perpendicular to the board's long axis."""
+    v_board = _board_local_vel(env, asset_name=asset_name, board_body_name=board_body_name)
+    return torch.square(v_board[:, 1])
 
 
-def snowboard_heading_alignment_reward(env, asset_name: str = "robot") -> torch.Tensor:
-    """Reward facing downhill (``+x`` world direction) during straight-glide training."""
+def snowboard_heading_alignment_reward(
+    env,
+    asset_name: str = "robot",
+    board_body_name: str = "snowboard",
+) -> torch.Tensor:
+    """Reward aligning the snowboard's long +X axis with the downhill +X world direction."""
     asset = env.scene[asset_name]
-    heading_vec = asset.data.heading_w
-    return torch.exp(-2.5 * torch.square(heading_vec))
+    b_ids, _ = asset.find_bodies(board_body_name)
+    if not b_ids:
+        return torch.exp(-2.5 * torch.square(asset.data.heading_w))
+    bid = b_ids[0]
+    x_local = torch.zeros_like(asset.data.root_pos_w)
+    x_local[:, 0] = 1.0
+    board_fwd_w = quat_rotate(asset.data.body_quat_w[:, bid, :], x_local)
+    # Alignment with +X downhill (1.0 when board nose points straight downhill)
+    align = torch.clamp(board_fwd_w[:, 0], min=0.0)
+    return torch.square(align)
 
 
 def height_band_reward(
@@ -360,6 +426,7 @@ def reset_on_slope_pose(
     env_ids: torch.Tensor | slice | None,
     deg_min: float = 3.0,
     deg_max: float = 18.0,
+    stance_yaw_rad: float = -math.pi / 2.0,
     yaw_range: tuple[float, float] = (-0.06, 0.06),
     xy_jitter: float = 0.05,
     spawn_height_above_slope: float | None = None,
@@ -417,17 +484,18 @@ def reset_on_slope_pose(
     root_state[:, 1] = origins[:, 1] + dy
     root_state[:, 2] = origins[:, 2] + spawn_z + dz
 
-    # Pitch robot by +theta around Y so the snowboard sits flush on the +x downhill ramp,
-    # composed with a small yaw perturbation around Z: q = q_z(yaw) * q_y(theta)
-    # Isaac Lab 3.1 / Newton uses (x, y, z, w) scalar-last quaternion order!
-    yaw = torch.empty(n, device=env.device).uniform_(yaw_range[0], yaw_range[1])
-    cy, sy = torch.cos(0.5 * yaw), torch.sin(0.5 * yaw)
+    # Compose q = q_y(+theta) * q_z(stance_yaw + yaw_jitter) so the duck stands in Regular
+    # sideways stance (left foot forward along +x downhill when stance_yaw_rad = -pi/2) AND
+    # the entire sideways duck + snowboard pitches flush onto the +x downhill ramp!
+    # Isaac Lab 3.1 / Newton uses (x, y, z, w) scalar-last quaternion order.
+    psi = stance_yaw_rad + torch.empty(n, device=env.device).uniform_(yaw_range[0], yaw_range[1])
+    cy, sy = torch.cos(0.5 * psi), torch.sin(0.5 * psi)
     cp, sp = torch.cos(0.5 * theta), torch.sin(0.5 * theta)
-    # Quaternion (x, y, z, w) = (-sy*sp, cy*sp, sy*cp, cy*cp)
-    root_state[:, 3] = -sy * sp
-    root_state[:, 4] = cy * sp
-    root_state[:, 5] = sy * cp
-    root_state[:, 6] = cy * cp
+    # q_y(theta) * q_z(psi) in (x, y, z, w) = (sp*sy, sp*cy, cp*sy, cp*cy)
+    root_state[:, 3] = sp * sy
+    root_state[:, 4] = sp * cy
+    root_state[:, 5] = cp * sy
+    root_state[:, 6] = cp * cy
 
     # Zero initial linear & angular velocity: gravity starts the glide smoothly
     root_state[:, 7:13] = 0.0

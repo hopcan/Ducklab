@@ -150,7 +150,8 @@ class SnowboardCarveEventsCfg:
         params={
             "board_body_name": "snowboard",
             "force_cfg": SnowboardForceCfg(
-                board_yaw_offset_deg=DEFAULT_SNOWBOARD_CFG.yaw_deg,
+                # Regular sideways stance: board's own 0.28 m +X axis points downhill (left foot forward)
+                board_yaw_offset_deg=0.0,
                 forward_drag_lin=0.03,
                 forward_drag_quad=0.02,
                 carving_yaw_gain=0.45,
@@ -181,7 +182,7 @@ class SnowboardCarveRewardsCfg:
         params={
             "command_name": "snowboard_cmd",
             "slope_degs": CARVE_SLOPE_DEGS,
-            "board_yaw_offset_deg": DEFAULT_SNOWBOARD_CFG.yaw_deg,
+            "board_yaw_offset_deg": 0.0,
         },
     )
     stance_height = RewTerm(
@@ -191,6 +192,7 @@ class SnowboardCarveRewardsCfg:
     )
     upright = RewTerm(func=microduck_mdp.upright_reward, weight=1.0)
     alive = RewTerm(func=microduck_mdp.alive_reward, weight=0.1)
+    foot_binding = RewTerm(func=microduck_mdp.foot_binding_penalty, weight=-3.0)
     joint_deviation = RewTerm(
         func=microduck_mdp.joint_deviation_l2,
         weight=-0.08,

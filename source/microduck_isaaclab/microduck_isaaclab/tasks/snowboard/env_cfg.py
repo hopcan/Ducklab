@@ -130,7 +130,8 @@ class SnowboardEventsCfg:
         params={
             "board_body_name": "snowboard",
             "force_cfg": SnowboardForceCfg(
-                board_yaw_offset_deg=DEFAULT_SNOWBOARD_CFG.yaw_deg,
+                # Regular sideways stance: board's own 0.28 m +X axis points downhill (left foot forward)
+                board_yaw_offset_deg=0.0,
             ),
             "slope_degs": TRAIN_SLOPE_DEGS,
         },
@@ -152,6 +153,7 @@ class SnowboardRewardsCfg:
     upright = RewTerm(func=microduck_mdp.upright_reward, weight=1.5)
     heading_align = RewTerm(func=microduck_mdp.snowboard_heading_alignment_reward, weight=0.8)
     alive = RewTerm(func=microduck_mdp.alive_reward, weight=0.2)
+    foot_binding = RewTerm(func=microduck_mdp.foot_binding_penalty, weight=-3.0)
     stall_penalty = RewTerm(
         func=microduck_mdp.snowboard_stall_penalty,
         weight=-1.0,
